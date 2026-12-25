@@ -6,8 +6,8 @@ import {area} from './drawing.js'
 
 export const layers=['motif','frame','symbol']
 export const choices={
-  motif:{bear:'Bear',moth:'Moth',owl:'Owl',peaks:'Peaks',flower:'Bloom',moon:'Moon',paw:'Paw',star:'Spark'},
-  frame:{laurel:'Laurel',vines:'Vines'},
+  motif:{bear:'Bear',moth:'Moth',owl:'Owl',squirrel:'Squirrel',peaks:'Peaks',flower:'Bloom',moon:'Moon',paw:'Paw',star:'Spark'},
+  frame:{laurel:'Laurel',vines:'Vines',deco:'Deco'},
   symbol:Object.fromEntries(Object.entries(symbols).map(([k,s])=>[k,s.label])),
 }
 // Every drawing keeps to its own space: half width and half height in mm.

@@ -32,6 +32,7 @@ describe('the page',{concurrency:3,skip},()=>{
 test('design, save, share and export without a connection',async t=>{
   const page=await open(t,{width:1280,height:800})
   const pressed=selector=>page.getAttribute(selector,'aria-pressed')
+  assert.equal(await page.textContent('#status'),'73.5 mm · 2 filaments · about 12 h to print')
   // Edit all chambers, then undo and redo.
   await page.click('[data-key=motif][data-value=owl]')
   await page.click('#undo')

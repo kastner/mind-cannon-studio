@@ -17,6 +17,8 @@ These come from firing tests. The starting design is the 73.5 mm Mind Cannon tha
 
 The 3MF is set up for an A1 with a 0.4 mm nozzle and the smooth plate, using the settings of the printed cylinders: 4 classic walls, 15% gyroid infill, 0.2 mm layers, 0.16 mm layers around the taper and dots, and 0.18 mm layers at the front to land on the exact length.
 
+The print time under the preview is rough: about 2 minutes for each filament swap plus 3.3 minutes per mm of length. Bambu Studio put the printed 73.5 mm Mind Cannon at 12 hours with 248 swaps.
+
 ## Using it
 
 - **All** edits the shared design. **1–5** change one chamber, and a dot marks a chamber that differs.

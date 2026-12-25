@@ -23,6 +23,13 @@ const spark=(cx,cy,rx,ry)=>sample(32,t=>{
   return point(cx+rx*x,cy+ry*y)
 })
 
+// A pointed leaf from its base outward, at an angle in degrees.
+const leaf=(x,y,angle,length=2.05)=>sample(20,t=>{
+  const a=angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),side=t<.5?-1:1
+  const u=1-Math.abs(1-2*t),v=side*.54*Math.sin(Math.PI*u**.8)
+  return point(x+c*length*u-s*v,y+s*length*u+c*v)
+})
+
 const r=2.56
 const half=Array.from({length:33},(_,i)=>{
   const a=Math.PI*(i/32-.5)
@@ -42,6 +49,9 @@ export const symbols={
     names:['Crescent','First quarter','Full moon','Last quarter','Last crescent']},
   star:{label:'Spark',part:'spark',base:[],
     parts:[[0,0,1.44,1.6],[1.35,1.29,.92,.94],[-1.35,-1.29,.92,.94],[-1.35,1.29,.92,.94],[1.35,-1.29,.92,.94]].map(v=>spark(...v))},
+  // Leaves are lit from the bottom up, so the sprig grows.
+  sprig:{label:'Sprig',part:'leaflet',base:[[[-.3,-2.6],[.3,-2.6],[.23,.2],[0,.45],[-.23,.2]]],
+    parts:[[-.56,-1.6,148],[.56,-1.6,32],[-.55,-.1,134],[.55,-.1,46],[0,.82,90,1.83]].map(v=>leaf(...v))},
 }
 export const countBits=n=>n.toString(2).replaceAll('0','').length
 

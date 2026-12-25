@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {unzipSync,strFromU8} from 'fflate'
 import {mod,build} from '../tools/engine.mjs'
 import {initial,edit,choices,LENGTHS} from '../src/model.js'
-import {write3MF} from '../src/threeMF.js'
+import {write3MF,printHours} from '../src/threeMF.js'
 
 const {Manifold,Mesh}=mod
 const solid=p=>new Manifold(new Mesh({numProp:3,vertProperties:p.vertices,triVerts:p.indices}))
@@ -79,6 +79,12 @@ test('a drawing with nothing to print is reported and the next build works',()=>
   const hair=[[[0,0],[9,9],[9,9.01]]]
   assert.throws(()=>build(edit(initial,-1,{motif:'custom',motifArt:hair})),/too fine/)
   assert.equal(build(initial).parts.length,2)
+})
+test('print times are close to the slicer',()=>{
+  const hours=d=>printHours(build(d).parts,d.lengthMm)
+  // Bambu Studio: 12 h 2 min with 248 swaps, and about 3 to 3.5 h in one color.
+  assert.ok(Math.abs(hours(initial)-12)<.5)
+  assert.ok(Math.abs(hours({...plain,colors:['#000000'],motifInk:0,frameInk:0,symbolInk:0,leftInk:0,rightInk:0,dotsInk:0,lengthMm:62.1})-3.4)<.1)
 })
 test('the 3MF is one aligned Bambu Studio project with the tested settings',()=>{
   const d={...initial,title:'A <b> & "c"',lengthMm:62.1},{parts}=build(d),files=unzipSync(write3MF(parts,d)),text=k=>strFromU8(files[k])

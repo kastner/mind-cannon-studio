@@ -99,6 +99,22 @@ const layers=length=>`${XML}
   <range min_z="${(length-.9).toFixed(2)}" max_z="${length.toFixed(2)}"><option opt_key="layer_height">0.18</option></range>
 </object></objects>`
 
+// A rough print time in hours. A layer with several filaments needs a swap for
+// each one after the first. Slices of the printed cylinders come out at about
+// 2 minutes per swap plus 3.3 minutes per mm.
+export function printHours(parts,lengthMm){
+  let swaps=0
+  for(const {vertices,indices} of parts.slice(1)){
+    const used=new Set()
+    for(let i=0;i<indices.length;i+=3){
+      const z=[0,1,2].map(k=>vertices[3*indices[i+k]+2]/.2-.5)
+      for(let layer=Math.ceil(Math.min(...z));layer<Math.max(...z);layer++)used.add(layer)
+    }
+    swaps+=used.size
+  }
+  return (2*swaps+3.3*lengthMm)/60
+}
+
 /** One aligned Bambu Studio project with a part for each filament. */
 export function write3MF(parts,{title,lengthMm}){
   const label=escape(title)

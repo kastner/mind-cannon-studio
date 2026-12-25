@@ -148,7 +148,7 @@ $('#spin').onclick=()=>{
 
 // ---- Building in the worker ------------------------------------------------
 // One build runs at a time. A drag only ever queues the newest design.
-let worker,busy=false,queued=false,built='',inks=[],failed=false,busyTimer
+let worker,busy=false,queued=false,built='',inks=[],hours=0,failed=false,busyTimer
 const shape=d=>JSON.stringify({...d,title:'',colors:d.colors.length})
 function launch(){
   const url=URL.createObjectURL(new Blob([workerSource],{type:'text/javascript'}))
@@ -169,6 +169,7 @@ function launch(){
     }else{
       failed=false
       inks=data.parts.map(p=>p.ink)
+      hours=data.hours
       scene?.show(data.parts,data.lengthMm)
     }
     if(queued)build()
@@ -197,7 +198,7 @@ const fileName=title=>title.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')
 const plural=(n,word)=>n+' '+word+(n===1?'':'s')
 function showStatus(){
   $('#export').disabled=busy||failed||!inks.length
-  $('#status').textContent=design.lengthMm.toFixed(1)+' mm · '+plural(inks.length||design.colors.length,'filament')
+  $('#status').textContent=design.lengthMm.toFixed(1)+' mm · '+plural(inks.length||design.colors.length,'filament')+(hours?' · about '+Math.round(hours)+' h to print':'')
 }
 
 // ---- Controls ----------------------------------------------------------------
