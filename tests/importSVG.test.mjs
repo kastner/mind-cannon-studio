@@ -1,18 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { chromium } from 'playwright-core'
+import { launch, skip } from './browser.mjs'
 
-const chrome = [
-  process.env.CHROME_PATH,
-  chromium.executablePath(),
-  '/Applications/Google Chrome Dev.app/Contents/MacOS/Google Chrome Dev',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].find(path => path && existsSync(path))
 const svg = inside => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${inside}</svg>`
 const area = points =>
   points.reduce((sum, [x, y], i, a) => {
@@ -23,8 +13,8 @@ function match(n, expected, tolerance = 0.04) {
   assert.ok(Math.abs(n - expected) <= tolerance, `${n} vs ${expected}`)
 }
 
-test('importSVG in a browser', { skip: !chrome && 'Set CHROME_PATH for browser tests' }, async t => {
-  const browser = await chromium.launch({ executablePath: chrome, headless: true })
+test('importSVG in a browser', { skip }, async t => {
+  const browser = await launch()
   t.after(() => browser.close())
   const page = await browser.newPage()
   const requests = []
@@ -33,7 +23,7 @@ test('importSVG in a browser', { skip: !chrome && 'Set CHROME_PATH for browser t
     return route.abort()
   })
   const source = await readFile(new URL('../src/importSVG.js', import.meta.url), 'utf8')
-  await page.addScriptTag({ content: source.replace('export async function', 'async function') })
+  await page.addScriptTag({ content: source.replace('export function', 'function') })
   const read = text => page.evaluate(body => window.importSVG(body), text)
 
   await t.test('keeps circular holes and centered coordinates', async () => {

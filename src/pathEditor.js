@@ -1,14 +1,12 @@
 // Vector-only editing of the same Y-up contours used by the CAD worker.
 // Changes remain local to the dialog until Apply, including the undo stack.
-import {MousePointer2,Spline,Hand,Undo2,Redo2,X,Download,Minus,Plus,Link2,Unlink,
+import {MousePointer2,Spline,Undo2,Redo2,X,Download,Minus,Plus,Link2,Unlink,
   Copy,FlipHorizontal2,FlipVertical2,Trash2,RotateCw,Square,Circle,CircleDashed} from 'lucide'
 import {saveFile} from './share.js'
+import {area,pathData,iconSVG} from './drawing.js'
+import {checkDrawing} from './model.js'
 
 const round=n=>Math.round(n*1e4)/1e4
-const area=loop=>loop.reduce((sum,[x,y],i)=>{
-  const [u,v]=loop[(i+1)%loop.length]
-  return sum+x*v-y*u
-},0)/2
 function bounds(loops){
   const pts=loops.flat(), xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1])
   const x=Math.min(...xs), y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
@@ -30,11 +28,9 @@ function members(paths,index,masks){
   return paths.flatMap((loop,i)=>i===index||((masks[i]&masks[index])&&loop.every(p=>contains(outer,p)))?[i]:[])
 }
 function problem(paths){
-  if(paths.length>256||paths.flat().length>3000)return 'Use at most 256 paths and 3,000 points.'
-  if(paths.flat(2).some(n=>!Number.isFinite(n)||Math.abs(n)>60))return 'Keep the drawing within 60 mm of the origin on each axis.'
-  if(!paths.flat(2).some(n=>Math.abs(n)>.1))return 'Increase the size of the artwork.'
   if(!paths.some(p=>area(p)>0))return 'Keep at least one filled path.'
   if(paths.some(p=>p.length<3||Math.abs(area(p))<1e-7))return 'This change would flatten a path.'
+  try{checkDrawing(paths)}catch(e){return e.message}
 }
 // The worker keeps positive winding. A detached cutout should never
 // appear as a standalone solid in the SVG or in the drawing.
@@ -44,22 +40,17 @@ function orphan(paths){
 }
 function download(paths,title){
   const {x,y,w,h}=bounds(paths)
-  const d=paths.map(loop=>'M'+loop.map(([u,v])=>u+','+-v).join(' ')+'Z').join('')
   const view=[x-w/2,-y-h/2,w,h].map(round).join(' ')
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+view+'" width="'+round(w)+'mm" height="'+round(h)+'mm"><path d="'+d+'" fill="black" fill-rule="nonzero"/></svg>'
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+view+'" width="'+round(w)+'mm" height="'+round(h)+'mm"><path d="'+pathData(paths)+'" fill="black" fill-rule="nonzero"/></svg>'
   saveFile(svg,'image/svg+xml',title.replace(/[^a-zA-Z0-9]+/g,'-').toLowerCase()+'.svg')
-}
-function icon(nodes){
-  const g=nodes.map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')
-  return '<svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+g+'</svg>'
 }
 function button(id,label,image,caption='',cls='icon'){
   return '<button data-act="'+id+'" class="'+cls+'" title="'+label+'" aria-label="'+label+'">'+
-    (image?icon(image):'')+(caption?'<span>'+caption+'</span>':'')+'</button>'
+    (image?iconSVG(image):'')+(caption?'<span>'+caption+'</span>':'')+'</button>'
 }
 const field=(name,label)=>'<label><b class="pe-wide">'+label+'</b><b class="pe-compact">'+label[0]+'</b><input aria-label="'+label+' in mm" type="number" step="0.1" data-field="'+name+'"><span>mm</span></label>'
 
-export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1,note=''}){
+export function editPaths({loops,title="Edit artwork",onApply,masks}){
   const dialog=document.createElement('dialog')
   const repeating=Array.isArray(masks)
   const initialMasks=loops.map((_,i)=>masks?.[i]??31)
@@ -69,8 +60,7 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
   dialog.innerHTML='<div class="pe-head"><h2></h2>'+
     button('undo','Undo path edit',Undo2)+button('redo','Redo path edit',Redo2)+button('close','Close without applying',X)+'</div>'+
     '<div class="pe-tools"><div class="seg">'+
-    button('select','Select shapes',MousePointer2,'Select','')+button('nodes','Edit points',Spline,'Points','')+
-    button('pan','Pan drawing',Hand,'Pan','')+'</div><div class="pe-strip">'+
+    button('select','Select shapes',MousePointer2,'Select','')+button('nodes','Edit points',Spline,'Points','')+'</div><div class="pe-strip">'+
     button('out','Zoom out',Minus)+button('fit','Fit drawing in view',null,'100%','')+button('in','Zoom in',Plus)+'</div></div>'+
     '<canvas class="pe-canvas" tabindex="0" aria-label="Editable vector artwork"></canvas>'+
     '<div class="pe-controls"><div class="pe-selection"><select aria-label="Selected path"></select><div class="pe-strip">'+
@@ -93,7 +83,7 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
   $('h2').textContent=title
   const repeatButtons=[...dialog.querySelectorAll('.pe-repeat [data-chamber]')]
   const history=[],future=[]
-  let paths=loops, current=startPath, node=-1, selected=members(paths,current,visibility),mode='select',locked=true
+  let paths=loops, current=repeating&&loops.some((_,i)=>!(visibility[i]&visibility[0]))?0:-1, node=-1, selected=members(paths,current,visibility),mode='select',locked=true
   let unit,zoom=1,ox,oy,drag,box
   const scale=()=>unit*zoom
   const point=e=>{
@@ -209,7 +199,6 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
     }
     if(current>=0&&repeating)paint(paths,'#bca6ff33')
     paint(paths.filter((_,i)=>sameChamber(i)),'#bca6ff')
-    if(mode==='pan')return
     ctx.strokeStyle='#f5efff';ctx.lineWidth=1.35
     if(current>=0){ctx.beginPath();drawPath(paths[current]);ctx.stroke()}
     if(mode==='nodes'&&current>=0){
@@ -260,11 +249,11 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
       return '<option value="'+i+'">'+(area(p)<0?'Cutout ':'Shape ')+(i+1)+chamber+'</option>'
     }).join('')
     select.value=current
-    for(const name of ['select','nodes','pan'])act(name).setAttribute('aria-pressed',mode===name)
+    for(const name of ['select','nodes'])act(name).setAttribute('aria-pressed',mode===name)
     act('undo').disabled=!history.length
     act('redo').disabled=!future.length
     act('lock').setAttribute('aria-pressed',locked)
-    act('lock').innerHTML=icon(locked?Link2:Unlink)
+    act('lock').innerHTML=iconSVG(locked?Link2:Unlink)
     act('hole').disabled=current<0||node>=0
     act('hole').setAttribute('aria-pressed',current>=0&&area(paths[current])<0)
     for(const key of ['mirror','vertical','turn','copy','lock'])act(key).disabled=node>=0
@@ -283,8 +272,7 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
   }
   function close(){dialog.close();resize.disconnect();dialog.remove()}
   function hint(){
-    message(mode==='pan'?'Drag to pan. Tap the zoom percentage to fit the artwork.':
-      mode==='nodes'?'Drag a point to reshape the path. Double-click an edge to add a point. Delete removes the selected point.':
+    message(mode==='nodes'?'Drag a point to reshape the path. Double-click an edge to add a point. Delete removes the selected point.':
       'Drag a shape to move it. Drag the green dot to rotate or the square to resize. Drag empty space to pan.')
   }
   function fit(){
@@ -312,7 +300,7 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
     render()
   }
   const commands={
-    select:()=>setMode('select'),nodes:()=>setMode('nodes'),pan:()=>setMode('pan'),
+    select:()=>setMode('select'),nodes:()=>setMode('nodes'),
     in:()=>magnify(1.4),out:()=>magnify(1/1.4),fit,
     undo:()=>travel(history,future),redo:()=>travel(future,history),
     lock:()=>{locked=!locked;render()},
@@ -343,7 +331,7 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
     }
   }
   for(const [name,fn] of Object.entries(commands))act(name).onclick=()=>{if(!drag)fn()}
-  select.onchange=()=>{focusPath(+select.value);if(current===-1||mode==='pan')mode='select';render()}
+  select.onchange=()=>{focusPath(+select.value);if(current<0)mode='select';render()}
   for(const field of fields){
     field.onkeydown=e=>{if(e.key==='Enter')field.blur()}
     field.onchange=()=>{
@@ -386,7 +374,6 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
   }
   function target(e){
     const p=point(e),radius=e.pointerType==='touch'?15:9
-    if(mode==='pan')return {kind:'pan'}
     if(mode==='select'){
       const {turn,size}=handles(box)
       if(distance(turn,screen(p))<radius)return {kind:'turn'}
@@ -492,6 +479,5 @@ export function editPaths({loops,title="Edit artwork",onApply,masks,startPath=-1
   updateFields()
   fit()
   render()
-  if(note)message(note)
   resize.observe(canvas)
 }

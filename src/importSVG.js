@@ -322,7 +322,7 @@ function simplify(points, tolerance) {
   return points.filter((_, i) => kept[i])
 }
 
-export async function importSVG(text) {
+export function importSVG(text) {
   const { ops, box } = drawing(text)
   let view = box || estimateBox(ops)
   let loops = trace(raster(ops, view))

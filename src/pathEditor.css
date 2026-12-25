@@ -60,12 +60,10 @@ dialog.paths{padding:0;width:min(960px,96vw);max-width:none;max-height:96dvh;bac
   .paths .pe-head .icon{width:31px}
   .paths .pe-tools .icon{width:28px}
   .paths .pe-tools [data-act=fit]{min-width:46px;padding:0}
-  .paths .pe-selection button{min-width:26px;padding:0 4px}
-  .paths .pe-selection select{max-width:108px}
   .paths .pe-head,.paths .pe-controls,.paths .pe-foot,.paths .pe-tools{padding:8px}
   .paths .pe-selection select{width:100%;max-width:none}
   .paths .pe-selection .pe-strip{width:100%;justify-content:space-between}
-  .paths .pe-selection button{width:min(10vw,36px)}
+  .paths .pe-selection button{width:min(10vw,36px);min-width:26px;padding:0 4px}
   .paths .pe-canvas{height:clamp(180px,calc(93dvh - var(--repeat-h,0px) - 390px),420px)}
   .paths .pe-repeat{margin-top:8px;gap:3px}
   .paths .pe-fields{margin-top:7px}

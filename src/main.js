@@ -1,1010 +1,563 @@
-import {
-  Pencil,Undo2,Redo2,Share2,History,Download,Box,Maximize,Minimize,Rotate3D,LoaderCircle,
-  Mouse,Minus,Plus,Scan,Shuffle,Shapes,Palette,SlidersHorizontal,Upload,RotateCcw,
-  FlipHorizontal2,Columns2,Eraser,Layers2,LockKeyhole,X,Ban,Link2,FolderOpen,Save,
-  Trash2,Check,FileJson,Image as Picture,Pause,PawPrint
-} from 'lucide'
-import {patternArt} from './patterns.js'
-import {editPaths} from './pathEditor.js'
-import {orderedPaw,cleanText,caption} from './flute.js'
-import {keys,titles,palette,initial,DEFAULT_BORE_MM,validate,transform,fields,rows,chamber,changes,countBits,originalArt,importedFrame,visiblePaths,
-  fluteDefaults,fluteChoices,fluteTemplate,fitFluteArt,fluteShape,filterPaths,hasStages,patternField,patternPaths,fluteRecess,markCount} from './model.js'
-import {decode,sharingURL,saveFile} from './share.js'
+import {Undo2,Redo2,FolderOpen,Link2,Download,Rotate3D,LoaderCircle,Plus,Shuffle,X,Ban,Upload,Pencil,Trash2,Check,Save,Image as Picture,RotateCcw} from 'lucide'
+import {ranges,layers,choices,initial,fields,chamber,edit,removeColor,checkDrawing,fitImport,template,onChamber,editable,place,validate} from './model.js'
+import {symbols,symbolShapes,countBits} from './symbols.js'
+import {cleanText,caption} from './lettering.js'
+import {decode,link,saveFile} from './share.js'
 import {importSVG} from './importSVG.js'
+import {editPaths} from './pathEditor.js'
+import {pathData,iconSVG} from './drawing.js'
 import {viewport} from './view.js'
-import shapes from './assets/art.json'
-import emblems from './assets/emblems.json'
 import workerSource from 'bundled:worker'
 
-const icons={Pencil,Undo2,Redo2,Share2,History,Download,Box,Maximize,Minimize,Rotate3D,LoaderCircle,
-  Mouse,Minus,Plus,Scan,Shuffle,Shapes,Palette,SlidersHorizontal,Upload,RotateCcw,
-  FlipHorizontal2,Columns2,Eraser,Layers2,LockKeyhole,X,Ban,Link2,FolderOpen,Save,
-  Trash2,Check,FileJson,Picture,Pause,PawPrint}
 const $=selector=>document.querySelector(selector)
-const all=selector=>Array.from(document.querySelectorAll(selector))
-const set=(el,state)=>el.setAttribute('aria-pressed',String(!!state))
-function icon(name){
-  const contents=icons[name].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')
-  return '<svg class="i" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+contents+'</svg>'
+const all=(selector,root=document)=>[...root.querySelectorAll(selector)]
+const press=(el,on)=>el.setAttribute('aria-pressed',!!on)
+const icons={Undo2,Redo2,FolderOpen,Link2,Download,Rotate3D,LoaderCircle,Plus,Shuffle,X,Ban,Upload,Pencil,Trash2,Check,Save,Picture,RotateCcw}
+const icon=name=>iconSVG(icons[name])
+function picture(loops,w,h=w,faded=[]){
+  return '<svg aria-hidden="true" viewBox="'+[-w,-h,2*w,2*h].join(' ')+'"><path opacity=".25" d="'+pathData(faded)+'"/><path d="'+pathData(loops)+'"/></svg>'
+}
+const thumbnail=loops=>picture(loops,Math.max(...loops.flat(2).map(Math.abs))*1.05)
+// Leaving a field updates the page between the press and release of a click.
+// A button that is redrawn in between never gets that click.
+function fill(el,html){
+  if(el.filled!==html)el.innerHTML=el.filled=html
+}
+
+// ---- Page fixtures -------------------------------------------------------
+const sliders={Scale:['Size',1,'%'],Turn:['Rotation',5,'°'],Shift:['Position',1,'mm'],Mm:['Bore',.05,'mm']}
+const titles={motif:'Motif',frame:'Frame',symbol:'Symbol'}
+const slot=key=>'<div data-slider="'+key+'"></div>'
+const toggle=(key,label)=>'<label class="row">'+label+'<input type="checkbox" role="switch" data-key="'+key+'"></label>'
+for(const section of all('[data-layer]')){
+  const name=section.dataset.layer,title=titles[name]
+  section.innerHTML='<div class="row"><h2>'+title+'</h2><div class="row"><button class="link" data-edit="'+name+'">'+icon('Pencil')+'Edit shape</button>'+
+    '<button class="link" data-import="'+name+'">'+icon('Upload')+'Import SVG</button></div></div>'+
+    '<div class="tiles '+name+'">'+Object.entries(choices[name]).map(([key,label])=>
+      '<button data-key="'+name+'" data-value="'+key+'">'+(name==='frame'?picture(template({frame:key},name),28,12):name==='motif'?picture(template({motif:key},name),9.3):picture(symbolShapes(key,key==='moon'?1:31).on,2.8))+label+'</button>').join('')+
+    '<button data-key="'+name+'" data-value="custom" hidden><i></i>Yours</button><button data-key="'+name+'" data-value="none">'+icon('Ban')+'None</button></div>'+
+    '<div data-while="'+name+'">'+(name==='symbol'?'<div id="counting" class="seg wide" role="group" aria-label="Lit parts">'+
+      [['-1','1 to 5'],['-2','5 to 1'],['31','All lit']].map(([v,label])=>'<button data-key="lit" data-value="'+v+'">'+label+'</button>').join('')+
+      '</div><div id="parts"></div><p class="help" id="partsHelp"></p>':'')+
+    '<div class="inks" data-inks="'+name+'Ink"></div>'+
+    '<details><summary>Adjust</summary>'+slot(name+'Scale')+slot(name+'Turn')+
+    (name==='symbol'?'':slot(name+'Shift'))+toggle(name+'Flip','Flip')+
+    (name==='symbol'?toggle('etch','Engrave unlit parts'):toggle(name+'Pair','Mirrored pair'))+'<p class="help" data-limit="'+name+'"></p></details></div>'
+}
+for(const el of all('[data-slider]')){
+  const key=el.dataset.slider,[min,max]=ranges[key],[label,step,unit]=sliders[key.match(/[A-Z]\w+$/)[0]]
+  const limits='data-key="'+key+'" aria-label="'+label+'" min="'+min+'" max="'+max+'"'
+  el.className='slider'
+  el.innerHTML='<span>'+label+'</span><input type="range" '+limits+' step="'+step+'"><label><input type="number" '+limits+' step="'+(step<1?step:1)+'">'+unit+'</label>'
 }
 all('[data-i]').forEach(el=>el.outerHTML=icon(el.dataset.i))
-const library={...shapes,...emblems}
-let toastTimer
-function toast(text,ms=4200){
-  clearTimeout(toastTimer)
-  $('#message').textContent=text
-  $('#message').hidden=false
-  toastTimer=setTimeout(()=>$('#message').hidden=true,ms)
-}
-const currentKey='cylStudio:v1', versionKey=currentKey+':versions'
-let storageWarned=false
-function store(key,val){
-  try{localStorage.setItem(key,JSON.stringify(val));return true}catch{
-    if(!storageWarned){toast('Browser storage unavailable. Download a design file to keep your work.');storageWarned=true}
-    return false
-  }
-}
-function read(key,fallback){
-  try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}
-}
-let versions=[]
-try{versions=read(versionKey,[]).slice(0,12).map(validate)}catch{}
-let design=initial, editingShared=false
-const exampleMarks={'#bloom':'flower','#moon':'moon','#spark':'star'}
-function showExample(){
-  const mark=exampleMarks[location.hash]
-  if(location.hash==='#printed'||location.hash==='#flutes'||location.hash==='#vertical'||mark){
-    $('[data-tab=flutes]').click()
-    if(location.hash==='#vertical')view('upright',0)
-    if(mark)$(mq.matches&&patternField(mark)?'#patternFlow':'#fluteSymbol').scrollIntoView({block:'start'})
-  }
-}
-function fromLink(){
-  // Examples are snapshots, so opening one cannot overwrite a saved draft.
-  if(location.hash==='#vertical')return {...initial,turn:-90,scale:67,frame:'moonvine',fScale:76,
-    leftInk:2,rightInk:2,pips:-3,fluteMark:'flower',fluteStage:-1,textTurn:-90}
-  if(location.hash==='#spark')return {...initial,fluteMark:'star',fluteStage:-1,leftInk:2,rightInk:1,pips:-3}
-  if(exampleMarks[location.hash])return {...initial,fluteMark:exampleMarks[location.hash],fluteStage:-1}
-  if(location.hash==='#printed')return {...initial,colors:palette.at(-1).slice(1)}
-  if(!location.hash.startsWith('#design='))return
-  try{return decode(location.hash.slice(8))}catch{toast('Could not read this design link. Try opening the JSON file instead.')}
-}
-const incoming=fromLink()
-if(incoming){design=incoming;editingShared=true}
-else try{design=validate(read(currentKey,initial))}catch{}
-let options=palette, undo=[],redo=[],transaction=null,chosenTab='art'
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
-function record(previous){
-  if(same(previous,design))return
-  undo.push(previous)
-  if(undo.length>48)undo.shift()
-  redo=[]
-}
-function commit(){
-  if(transaction){record(transaction);transaction=null}
-  if(!editingShared)store(currentKey,design)
-  $('#undo').disabled=!undo.length
-  $('#redo').disabled=!redo.length
-}
-function update(patch,live=false){
-  const prev=design
-  if(live&&!transaction)transaction=prev
-  if(!live)commit()
-  design={...prev,...patch}
-  if(!live){record(prev);commit()}
-  refresh(prev)
-}
-function travel(back){
-  commit()
-  const a=back?undo:redo,b=back?redo:undo
-  if(!a.length)return
-  const prev=design
-  b.push(design);design=a.pop()
-  commit();refresh(prev)
-  if(upright&&chamber(prev,Math.max(scope,0)).textTurn!==rendered().textTurn)readText()
-}
-$('#undo').onclick=()=>travel(true)
-$('#redo').onclick=()=>travel(false)
-addEventListener('hashchange',()=>{
-  if(location.hash==='#flutes')return $('[data-tab=flutes]').click()
-  scope=-1
-  const d=fromLink()
-  editingShared=!!d
-  if(d){
-    update(d)
-    showExample()
-  }
-  else try{const saved=validate(read(currentKey,initial));update(saved)}catch{}
-})
-const modal=$('#modal')
-function openDialog(title,html){
-  $('#modal h1').textContent=title
-  $('#content').innerHTML=html
-  if(!modal.open)modal.showModal()
-}
-$('#close').onclick=()=>modal.close()
-modal.addEventListener('click',e=>{
-  const r=modal.getBoundingClientRect()
-  if(e.target===modal&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))modal.close()
-})
-let upright=false
-const scene=viewport($('#object'),changed=>{
-  set($('#spin'),false);$('#spin').innerHTML=icon('Rotate3D')
-  if(changed){upright=false;all('[data-view]').forEach(b=>set(b,false))}
-})
-function view(name,face=0){
-  upright=name==='upright'
-  if(upright)scene.view('flute',face,chamber(design,face).textTurn*Math.PI/180)
-  else scene.view(name,face)
-  all('[data-view]').forEach(b=>set(b,b.dataset.view===name))
-  set($('#spin'),false);$('#spin').innerHTML=icon('Rotate3D')
-}
-function readText(){
-  view('upright',Math.max(0,scope))
-}
-$('#readUpright').onclick=readText
-all('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view,['side','flute'].includes(b.dataset.view)?Math.max(scope,0):0))
-$('#spin').onclick=()=>{
-  upright=false
-  const moving=scene.spin()
-  set($('#spin'),moving)
-  $('#spin').innerHTML=icon(moving?'Pause':'Rotate3D')
-  all('[data-view]').forEach(b=>set(b,false))
-}
-$('#seeRear').onclick=()=>view('rear')
-$('#in').onclick=()=>scene.magnify(1.16)
-$('#out').onclick=()=>scene.magnify(1/1.16)
-$('#resetView').onclick=()=>view('studio')
-$('#expand').onclick=()=>{
-  const expanded=document.body.classList.toggle('expanded')
-  $('#expand').innerHTML=icon(expanded?'Minimize':'Maximize')
-  $('#expand').ariaLabel=$('#expand').title=expanded?'Close full preview':'Expand preview'
-}
-addEventListener('keydown',e=>{
-  if(document.querySelector('dialog[open]'))return
-  if(e.key==='Escape'&&document.body.classList.contains('expanded'))$('#expand').click()
-  if(e.target instanceof HTMLInputElement)return
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){
-    e.preventDefault();travel(!e.shiftKey)
-  }
-})
 
-// Dispatch at most one preview and one pending design. Rapid slider drags
-// replace the pending snapshot instead of queuing stale geometry work.
-let worker,serial=0,pending=null,active=null,building=false,busyTimer,lastError=null,activeSlots
+let toastTimer
+function toast(text,ms=4500){
+  clearTimeout(toastTimer)
+  $('#toast').textContent=text
+  $('#toast').hidePopover()
+  $('#toast').showPopover()
+  toastTimer=setTimeout(()=>$('#toast').hidePopover(),ms)
+}
+
+// ---- The design, undo and storage ----------------------------------------
+const DRAFT='cylinderStudio',SAVED=DRAFT+':saved'
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+function read(key){
+  try{return JSON.parse(localStorage.getItem(key))}catch{return null}
+}
+function store(key,value){
+  try{localStorage.setItem(key,JSON.stringify(value));return true}
+  catch{toast('This browser can’t save designs. Use Designs → Save a file to keep your work.');return false}
+}
+function valid(design){
+  try{return validate(design)}catch{return null}
+}
+// Read each time, because another tab may have saved something.
+const savedDesigns=()=>[read(SAVED)??[]].flat().map(valid).filter(Boolean)
+let design=valid(read(DRAFT))??initial
+let undo=[],redo=[],held=null,scope=-1,tab='artwork'
+
+function settle(before){
+  held=null
+  if(before&&!same(before,design)){
+    undo=[...undo.slice(-49),before]
+    redo=[]
+  }
+  store(DRAFT,design)
+}
+// A live change comes from a slider that is still moving. The whole drag
+// becomes one undo step when it ends.
+function update(next,live=false){
+  const before=design
+  design=next
+  if(live)held??=before
+  else settle(held??before)
+  refresh()
+}
+const finish=()=>held&&(settle(held),refresh())
+function travel(from,to){
+  finish()
+  if(!from.length)return
+  to.push(design)
+  design=from.pop()
+  store(DRAFT,design)
+  refresh()
+}
+$('#undo').onclick=()=>travel(undo,redo)
+$('#redo').onclick=()=>travel(redo,undo)
+addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!document.querySelector('dialog[open]')&&!e.target.matches('[type=text],[type=number]')){
+    e.preventDefault()
+    e.shiftKey?travel(redo,undo):travel(undo,redo)
+  }
+})
+// Settings of one chamber, or the shared ones while All is selected.
+const current=()=>scope<0?design:{...design,...design.overrides[scope]}
+// The same with lit parts and text worked out. All uses chamber 1 as the example.
+const shownChamber=()=>scope<0?chamber({...design,overrides:[{}]},0):chamber(design,scope)
+function change(patch,live){
+  const local=Object.keys(patch)[0] in fields
+  update(local?edit(design,scope,patch):{...design,...patch},live)
+}
+
+// ---- The 3D view -----------------------------------------------------------
+let scene=null,view='studio'
+function show(name){
+  view=name
+  const a=chamber(design,Math.max(0,scope)),turn=name==='flute'||a.motif==='none'?a.textTurn:a.motifTurn
+  scene?.view(name,name==='rear'?0:Math.max(0,scope),name==='rear'?0:Math.round(turn/90)*Math.PI/2)
+  showView()
+}
+function showView(){
+  all('[data-view]').forEach(b=>press(b,b.dataset.view===view))
+  press($('#spin'),view==='spin')
+}
+// Editing brings the part into view, unless someone turned the cylinder by hand.
+function reveal(el){
+  const wanted=el.closest('[data-shows]')?.dataset.shows
+  if(wanted&&view!==wanted&&(view||wanted==='rear'))show(wanted)
+}
+all('[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view))
+$('#spin').onclick=()=>{
+  if(view==='spin'){view='';scene?.stop()}
+  else{view='spin';scene?.spin()}
+  showView()
+}
+
+// ---- Building in the worker ------------------------------------------------
+// One build runs at a time. A drag only ever queues the newest design.
+let worker,busy=false,queued=false,built='',inks=[],failed=false,busyTimer
+const shape=d=>JSON.stringify({...d,title:'',colors:d.colors.length})
 function launch(){
   const url=URL.createObjectURL(new Blob([workerSource],{type:'text/javascript'}))
-  worker=new Worker(url);URL.revokeObjectURL(url)
-  worker.onerror=e=>{
-    console.error(e.message)
-    building=false;active=null;lastError='The model engine could not start. Reload in a current browser.'
-    $('#busy span').textContent=lastError;$('#busy').hidden=false
-    $('#busy svg').style.display='none'
-    if(modal.open)modal.close()
-    toast(lastError)
-  }
+  worker=new Worker(url)
+  URL.revokeObjectURL(url)
+  worker.onerror=()=>stuck('This browser can’t run the 3D engine. Try a current version of Chrome, Safari or Firefox.')
   worker.onmessage=({data})=>{
-    if(data.step){
-      if($('#progress'))$('#progress').textContent=data.step+'…'
-      return
-    }
-    active=null
-    if(data.output){
-      building=false
-      modal.close()
-      if(data.error)toast(data.error,8000)
-      else{
-        saveFile(data.data,'model/3mf',fileStem()+'.3mf')
-        toast('3MF ready. Check filament presets and slice in Bambu Studio.')
-      }
+    busy=false
+    clearTimeout(busyTimer)
+    if($('#download')?.disabled)dialog.close()
+    $('#busy').hidden=true
+    if(data.file){
+      saveFile(data.file,'model/3mf',fileName(data.title)+'.3mf')
+      toast('Saved. Open it in Bambu Studio as a project.')
+    }else if(data.error){
+      failed=true
+      if(!queued)toast(data.error+' The preview shows the last version that worked.',8000)
     }else{
-      clearTimeout(busyTimer)
-      $('#busy').hidden=true
-      if(!data.error){
-        lastError=null
-        activeSlots=new Set(data.meshes.map(m=>m.role))
-        scene.replace(data.meshes,data.lengthMm)
-        if(!pending)updateColorCount()
-      }else if(!pending){
-        lastError=data.error
-        toast(data.error+' Showing the last valid preview. Undo or change the artwork.',8000)
-      }
+      failed=false
+      inks=data.parts.map(p=>p.ink)
+      scene?.show(data.parts,data.lengthMm)
     }
-    dispatch()
+    if(queued)build()
+    showStatus()
   }
 }
-function dispatch(){
-  $('#export').disabled=Boolean(pending||active||building||lastError)
-  if(!pending||active||building)return
-  active=pending;pending=null
-  busyTimer=setTimeout(()=>$('#busy').hidden=false,450)
-  worker.postMessage(active)
+function send(message){
+  busy=true
+  worker.postMessage(message)
 }
-function regenerate(){
-  activeSlots=null
-  pending={id:++serial,design}
-  dispatch()
-}
-function fileStem(){return (design.title.trim().replace(/[^\p{L}\p{N}_-]+/gu,'-').replace(/^-+|-+$/g,'')||'Cylinder')}
-function accentSlots(a){
-  const slots=[]
-  if(a.motif!=='none')slots.push(a.motifInk)
-  if(a.paw&&!(a.fluteMark==='star'&&a.fluteStage&&a.sparks===0))slots.push(a.pawInk)
-  if(a.left.trim()&&a.leftInk>=0)slots.push(a.leftInk)
-  if(a.right.trim()&&a.rightInk>=0)slots.push(a.rightInk)
-  if(a.pips)slots.push(a.pipInk)
-  return slots
-}
-function currentColors(){
-  const slots=activeSlots??new Set([0])
-  if(!activeSlots)for(const a of rows(design)){
-    if(a.frame!=='none')slots.add(a.frameInk)
-    for(const slot of accentSlots(a))slots.add(slot)
+function build(){
+  built=shape(design)
+  queued=busy
+  if(!busy){
+    send({design})
+    busyTimer=setTimeout(()=>$('#busy').hidden=false,500)
   }
-  return [...new Set(design.colors.filter((_,i)=>slots.has(i)))]
+  showStatus()
 }
-function updateColorCount(){
-  const colors=currentColors()
-  $('#economy').disabled=colors.length===1&&!rows(design).some(a=>a.frame!=='none'||accentSlots(a).length)
-  $('#colorTotal').innerHTML=dots(colors)+colors.length+' color'+(colors.length>1?'s':'')
+function stuck(text){
+  $('#busy').innerHTML=text
+  $('#busy').hidden=false
+  $('#export').disabled=true
 }
-$('#export').onclick=()=>{
-  if(active||building||lastError)return
-  const count=currentColors().length
-  openDialog('Export 3MF','<p>One '+design.lengthMm.toFixed(2)+' mm cylinder with '+count+' filament color'+(count===1?'':'s')+', rear face down. The project uses an A1 with a 0.4 mm nozzle.</p><p>Open as a project in Bambu Studio. Select your printer and filament presets, recalculate flushing volumes and check the slice.</p>'+
-    (count>2?'<p>More colors can add hundreds of changes. For a quicker print, use two colors in the Colors tab.</p>':'')+
-    '<button class="primary wide" id="download">'+icon('Download')+'Download 3MF</button>')
-  $('#download').onclick=()=>{
-    building=true
-    $('#content').innerHTML='<p class="working row"><span id="progress">Preparing model…</span>'+icon('LoaderCircle')+'</p>'
-    $('#export').disabled=true
-    active={id:++serial,design,output:true}
-    worker.postMessage(active)
+const fileName=title=>title.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')||'Cylinder'
+const plural=(n,word)=>n+' '+word+(n===1?'':'s')
+function showStatus(){
+  $('#export').disabled=busy||failed||!inks.length
+  $('#status').textContent=design.lengthMm.toFixed(1)+' mm · '+plural(inks.length||design.colors.length,'filament')
+}
+
+// ---- Controls ----------------------------------------------------------------
+// Every control names the setting it edits in data-key.
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-value]')
+  if(!b)return
+  const {key,value}=b.dataset
+  change({[key]:isNaN(value)?value:+value})
+  reveal(b)
+})
+function input(el,live){
+  const {key}=el.dataset
+  let value
+  if(el.type==='checkbox')value=el.checked
+  else if(el.type==='text'){
+    value=cleanText(el.value)
+    if(value!==el.value){
+      const at=cleanText(el.value.slice(0,el.selectionStart)).length
+      el.value=value
+      el.setSelectionRange(at,at)
+    }
+  }else{
+    const [min,max]=ranges[key]
+    if(el.value==='')return refresh()
+    value=Math.max(min,Math.min(max,+el.value))
+    value=key==='boreMm'?Math.round(value*20)/20:Math.round(value)
   }
+  change({[key]:value},live)
+  reveal(el)
 }
-modal.addEventListener('cancel',e=>{if(building)e.preventDefault()})
-modal.addEventListener('close',()=>{
-  if(!building)return
-  worker.terminate();launch();active=null;building=false;regenerate();toast('Export canceled.')
+document.addEventListener('input',e=>{if(e.target.dataset.key&&['text','range'].includes(e.target.type))input(e.target,true)})
+document.addEventListener('change',e=>{
+  if(!e.target.dataset.key)return
+  if(['text','range'].includes(e.target.type))finish()
+  else input(e.target,false)
+})
+addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input'))e.target.blur()})
+
+all('[data-direction]').forEach(b=>b.onclick=()=>{
+  change({textTurn:+b.dataset.direction,symbolTurn:+b.dataset.direction})
+  show('flute')
+})
+$('#title').onchange=e=>update({...design,title:e.target.value.trim()||design.title})
+
+const partsOf={artwork:/^(motif|frame)/,flutes:/^(symbol|lit|etch|left|right|text|dots)/}
+// A drawing that is kept but not in use doesn't make a chamber different.
+const isLocal=i=>Object.keys(design.overrides[i]).some(k=>partsOf[tab]?.test(k)&&
+  (!/Art|Masks/.test(k)||{...design,...design.overrides[i]}[k.replace(/Art|Masks/,'')]==='custom'))
+function select(i){
+  scope=i
+  refresh()
+  show(tab==='flutes'?'flute':'side')
+}
+all('[data-scope]').forEach(b=>b.onclick=()=>select(+b.dataset.scope))
+$('#reset').onclick=()=>update({...design,overrides:design.overrides.map((own,i)=>
+  scope<0||scope===i?Object.fromEntries(Object.entries(own).filter(([k])=>!partsOf[tab].test(k))):own)})
+all('[data-tab]').forEach(b=>b.onclick=()=>{
+  tab=b.dataset.tab
+  refresh()
+  $('.pane').scrollTop=0
+  scrollTo(0,0)
+  if(partsOf[tab])show(tab==='flutes'?'flute':'side')
 })
 
-function pathFor(loops){
-  return loops.map(l=>'M'+l.map(([x,y])=>x+','+(-y)).join(' ')+'Z').join('')
+// Lit parts: a small picture of each chamber, or the parts of one symbol.
+function renderParts(){
+  const a=shownChamber(),symbol=symbols[a.symbol],box=$('#parts')
+  $('#counting').hidden=scope>=0||!symbol
+  $('#counting').lastElementChild.hidden=!!symbol?.phases
+  box.hidden=$('#partsHelp').hidden=!symbol
+  $('[data-key=etch]').parentElement.hidden=!symbol
+  if(!symbol)return
+  const draw=(mask,name=a.symbol)=>{
+    const {on,off}=symbolShapes(name,mask)
+    return picture(on,2.8,2.8,off)
+  }
+  if(scope<0||symbol.phases){
+    box.className='five'
+    fill(box,[1,2,3,4,5].map(n=>{
+      const c=chamber(design,n-1),mask=(1<<n)-1,own=c.symbol==='custom'?onChamber(c.symbolArt,c.symbolMasks,n-1):[]
+      return scope<0?'<button data-scope="'+(n-1)+'" aria-label="Edit chamber '+n+'">'+(symbols[c.symbol]?draw(c.lit,c.symbol):own.length?thumbnail(own):icon('Ban'))+n+'</button>':
+        '<button data-key="lit" data-value="'+mask+'" aria-label="'+symbol.names[n-1]+'" title="'+symbol.names[n-1]+'">'+draw(mask)+'</button>'
+    }).join(''))
+    all('[data-scope]',box).forEach(b=>b.onclick=()=>select(+b.dataset.scope))
+    all('[data-value]',box).forEach((b,i)=>press(b,countBits(a.lit)===i+1))
+  }else{
+    box.className='picker'
+    fill(box,'<svg viewBox="-2.8 -2.8 5.6 5.6" role="group" aria-label="'+symbol.label+' parts"><path d="'+pathData(symbol.base)+'"/>'+symbol.parts.map((loop,i)=>
+      '<path role="button" tabindex="0" data-part="'+i+'" aria-label="'+symbol.part+' '+(i+1)+'" d="'+pathData([loop])+'"/>').join('')+'</svg>')
+    all('[data-part]',box).forEach((part,i)=>press(part,a.lit&1<<i))
+    box.firstChild.style.transform='rotate('+(a.symbolTurn-Math.round(a.textTurn/90)*90)+'deg)'+(a.symbolFlip?' scale(-1,1)':'')
+  }
+  $('#partsHelp').textContent=scope<0?'Pick a chamber to choose its '+symbol.part+(symbol.phases?'.':'s.'):
+    symbol.phases?'Pick a phase for this chamber.':'Tap a '+symbol.part+' to light it or turn it off.'
 }
-function artSVG(loops,width=0){
-  const radius=width||Math.max(...loops.flat(2).map(Math.abs))*1.04
-  const height=width?12.5:radius
-  return '<svg aria-hidden="true" viewBox="'+[-radius,-height,radius*2,height*2].join(' ')+'"><path d="'+pathFor(loops)+'"/></svg>'
+function tapPart(e){
+  const part=e.target.closest?.('[data-part]')
+  if(!part||(e.type==='keydown'&&!['Enter',' '].includes(e.key)))return
+  e.preventDefault()
+  change({lit:shownChamber().lit^1<<part.dataset.part})
+  reveal($('#parts'))
 }
-let scope=-1,layer='motif'
-const selected=()=>scope<0?design:{...design,...design.overrides[scope]}
-const rendered=()=>chamber(design,Math.max(0,scope))
-const textInks={leftInk:'Left text',rightInk:'Right text'}
-const letters=[...Object.keys(fluteDefaults),'lettering','left','right',...Object.keys(textInks),'paw','toes','engrave','dots','pips']
-const inks={motifInk:'Motif',frameInk:'Frame',...textInks,pawInk:'Flute symbol',pipInk:'Rear dots'}
-const artwork=Object.keys(fields).filter(k=>!letters.includes(k)&&!Object.hasOwn(inks,k))
-const currentKeys=()=>chosenTab==='flutes'?letters:chosenTab==='colors'?Object.keys(inks):artwork
-const defaults=keys=>Object.fromEntries(keys.map(k=>[k,fields[k]]))
-const frameDefaults=defaults(['fTurn','fScale','fPair','fFlip','fOffset'])
-const motifDefaults=defaults(['turn','scale','pair','flip','offset'])
-const hasOverride=i=>Object.keys(design.overrides[i]).some(k=>currentKeys().includes(k))||
-  (chosenTab==='art'&&!(design.panels&1<<i))
-function change(patch,live=false){
-  const next=changes(design,scope,patch)
-  if(scope>=0&&patch.motif&&patch.motif!=='none')next.panels=design.panels|1<<scope
-  update(next,live)
+$('#parts').addEventListener('click',tapPart)
+$('#parts').addEventListener('keydown',tapPart)
+
+// ---- Drawings ------------------------------------------------------------------
+function useDrawing(name,loops,masks=[]){
+  change({[name]:'custom',[name+'Art']:checkDrawing(loops),[name+'Masks']:masks})
+  reveal($('[data-layer='+name+']'))
 }
-function focusScope(i){
-  scope=i
-  renderControls();renderPalettes()
-  view(chosenTab==='flutes'?(upright?'upright':'flute'):'side',Math.max(0,i))
-}
-$('#chambers').innerHTML=Array.from({length:6},(_,i)=>'<button data-scope="'+(i-1)+'" aria-label="Edit '+(i?'chamber '+i:'all chambers')+'">'+(i||'All')+'</button>').join('')
-all('[data-scope]').forEach(b=>b.onclick=()=>focusScope(+b.dataset.scope))
-$('#resetScope').onclick=()=>{
-  // Restore inheritance for this tab only, leaving other work untouched.
-  const overrides=design.overrides.map((patch,i)=>scope<0||scope===i?
-    Object.fromEntries(Object.entries(patch).filter(([k])=>!currentKeys().includes(k))):patch)
-  update({overrides,...(chosenTab==='art'?{panels:scope<0?31:design.panels|1<<scope}:{})})
-}
-$('#motifs').innerHTML=keys.map((k,i)=>'<button class="tile" data-motif="'+k+'">'+artSVG(library[k])+titles[i]+'</button>').join('')
-$('#frames').innerHTML=['vines','moonvine','none'].map((k,i)=>'<button class="tile" data-frame="'+k+'">'+(i===2?icon('Ban'):artSVG(library[k],29))+['Vines','Laurel','None'][i]+'</button>').join('')
-$('#panels').innerHTML=Array.from({length:5},(_,i)=>'<button data-panel="'+i+'" aria-label="Repeat motif on chamber '+(i+1)+'">'+(i+1)+'</button>').join('')
-function selectLayer(key,value){
-  layer=key
-  const toggle=key==='motif'&&selected()[key]===value&&(scope>=0?!!(design.panels&1<<scope):!design.overrides.some(o=>key in o))
-  change({[key]:toggle?'none':value})
-}
-for(const key of ['motif','frame']){
-  all('[data-'+key+']').forEach(b=>b.onclick=()=>selectLayer(key,b.dataset[key]))
-}
-all('[data-layer]').forEach(b=>b.onclick=()=>{layer=b.dataset.layer;renderControls()})
-all('[data-panel]').forEach(b=>b.onclick=()=>{
-  const i=Number(b.dataset.panel),mask=design.panels^(1<<i)
-  if(!mask)return toast('Keep one chamber selected, or tap the selected motif to remove it.')
-  update({panels:mask})
-  view('side',i)
+all('[data-edit]').forEach(b=>b.onclick=()=>{
+  const name=b.dataset.edit,d=current(),everywhere=scope<0
+  let {loops,masks}=editable(everywhere?d:{...d,...shownChamber(),overrides:[{}]},name)
+  if(!everywhere&&d[name]==='custom')loops=onChamber(loops,masks,scope)
+  if(!loops.length)return toast('There is no shape to edit on this chamber.')
+  editPaths({loops,masks:everywhere?masks:undefined,title:titles[name]+(everywhere?' on all chambers':' on chamber '+(scope+1)),
+    onApply:(edited,visibility)=>useDrawing(name,edited,visibility)})
 })
-$('#all').onclick=()=>update({panels:31})
-for(const key of ['flip','pair'])$('#'+key).onclick=()=>{
-  const id=layer==='frame'?(key==='flip'?'fFlip':'fPair'):key
-  change({[id]:!selected()[id]})
-}
-$('#resetArt').onclick=()=>change(layer==='frame'?frameDefaults:motifDefaults)
-$('#clear').onclick=()=>{
-  const patch=changes(design,scope,{motif:'none',frame:'none',lettering:false,paw:false,dots:false})
-  if(scope<0)patch.panels=31
-  update(patch)
-}
-function usePaths(frame,loops,reset=false,masks=[]){
-  const patch=frame?{frame:'custom',frameArt:loops,frameMasks:masks}:{motif:'custom',custom:loops,motifMasks:masks}
-  if(reset)Object.assign(patch,frame?frameDefaults:motifDefaults)
-  layer=frame?'frame':'motif'
-  change(patch)
-}
-for(const frame of [true,false]){
-  const key=frame?'frame':'motif'
-  $(frame?'#editFrame':'#editMotif').onclick=()=>{
-    const d=selected()
-    const allFive=scope<0
-    let loops=originalArt({...d,motifToes:allFive?31:rendered().motifToes},library,frame)
-    let masks=d[key]==='custom'?d[key+'Masks']:[]
-    if(allFive&&key==='motif'&&d.motif==='paw'){
-      masks=[31,...digits.map((_,i)=>rows(d).reduce((m,a,j)=>m|(a.motifToes&1<<i?1<<j:0),0))]
-    }
-    if(!allFive){
-      const active=visiblePaths({...d,index:scope},loops,frame)
-      if(active.length)loops=active
-    }
-    editPaths({loops,title:'Edit '+key+(allFive?' · All chambers':' · Chamber '+(scope+1)),
-      masks:allFive?masks:undefined,onApply:(edited,visibility)=>usePaths(frame,edited,false,visibility)})
-  }
-}
-// The original paw keeps its toe controls until an SVG edit is applied.
-// A conversion carries each toe's existing repeat pattern into the editor.
-function selectMark(key){
-  const d=selected()
-  const patch={paw:true,fluteMark:key}
-  if(hasStages(key))patch.fluteStage=d.fluteStage===-2?-2:-1
-  if(key==='custom')Object.assign(patch,{fluteArt:d.fluteArt,fluteMasks:d.fluteMasks})
-  change(patch)
-  view('flute',Math.max(0,scope))
-}
-function applyFlute(loops,masks=[],reset=false){
-  const patch={paw:true,fluteMark:'custom',fluteArt:fitFluteArt(loops),fluteMasks:masks}
-  if(reset)Object.assign(patch,{fluteScale:100,fluteTurn:0})
-  change(patch)
-  view('flute',Math.max(0,scope))
-}
-$('#markChoices').innerHTML=Object.entries(fluteChoices).map(([key,label])=>
-  '<button class="tile" data-mark="'+key+'">'+artSVG(patternField(key)?patternArt(key,5):library[key])+label+'</button>').join('')
-all('[data-mark]').forEach(b=>b.onclick=()=>selectMark(b.dataset.mark))
-$('#editFlute').onclick=()=>{
-  const d=selected(), allFive=scope<0
-  let loops=fluteTemplate(allFive?d:rendered(),library)
-  let masks=d.fluteMark==='custom'?d.fluteMasks:[]
-  const field=patternField(d.fluteMark)
-  const varying=allFive&&hasStages(d.fluteMark)&&(d.fluteStage<0||d.overrides.some(o=>'fluteStage' in o||field&&field in o))
-  if(varying){
-    const stages=patternPaths(d,library)
-    loops=stages.loops
-    masks=stages.masks
-  }
-  if(d.fluteMark==='paw'){
-    const chambers=rows(design)
-    masks=[31,...digits.map((_,i)=>chambers.reduce((m,a,j)=>m|(a.toes&1<<i?1<<j:0),0))]
-  }
-  if(!loops.length)return toast('Light at least one spark to edit its SVG.')
-  if(!allFive){
-    const visible=filterPaths(loops,masks,scope)
-    if(visible.length)loops=visible
-  }
-  editPaths({loops,title:'Edit flute symbol'+(allFive?' · All chambers':' · Chamber '+(scope+1)),
-    startPath:varying&&d.fluteMark==='moon'?0:-1,
-    note:hasStages(d.fluteMark)&&d.fluteStage?'Apply saves the colored paths as a custom SVG. Inactive engraving stays with the preset.':'',
-    masks:allFive?masks:undefined,onApply:(edited,visibility)=>applyFlute(edited,visibility,d.fluteMark==='paw')})
-}
-$('#uploadFlute').onclick=()=>$('#fluteSvg').click()
-$('#upload').onclick=()=>$('#svg').click()
-$('#uploadFrame').onclick=()=>$('#frameSvg').click()
-async function receive(file,type){
-  if(!file)return
-  const svg=type!=='json',frame=type==='frameSvg'
+let importing='motif'
+all('[data-import]').forEach(b=>b.onclick=()=>{
+  importing=b.dataset.import
+  $('#svgFile').click()
+})
+async function openSVG(file,name){
   try{
-    const limit=svg?524288:2097152
-    if(file.size>limit)throw Error(svg?'Choose an SVG smaller than 512 KB.':'Choose a design file smaller than 2 MB.')
-    const text=await file.text()
-    if(svg){
-      const {loops}=await importSVG(text)
-      if(type==='fluteSvg'){
-        applyFlute(loops,[],true)
-        toast('SVG fitted between the flute labels.')
-        return
-      }
-      usePaths(frame,frame?importedFrame(loops):loops,true)
-      view('side',Math.max(0,scope))
-      toast('SVG imported as a recolorable '+(frame?'frame.':'motif.'))
-    }else{
-      const next=validate(JSON.parse(text))
-      scope=-1;layer='motif'
-      update(next)
-      modal.close()
-      view('studio')
-      toast('Opened design.')
-    }
-  }catch(err){
-    if(modal.open)modal.close()
-    toast(svg?err.message:'Open a Cylinder Studio JSON design file.',6700)
-  }
+    if(file.size>524288)throw Error('Choose an SVG smaller than 512 KB.')
+    useDrawing(name,fitImport(importSVG(await file.text()).loops,name))
+  }catch(e){toast(e.message,7000)}
 }
-for(const id of ['svg','frameSvg','fluteSvg','json'])$('#'+id).onchange=e=>{
-  const f=e.target.files[0];e.target.value=''
-  receive(f,id)
+async function openDesign(file){
+  try{
+    if(file.size>2097152)throw Error('Choose a design file smaller than 2 MB.')
+    let raw
+    try{raw=JSON.parse(await file.text())}catch{throw Error('This is not a Cylinder Studio design.')}
+    replaceDesign(validate(raw))
+    $('#dialog').close()
+  }catch(e){toast(e.message,7000)}
 }
-addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()})
+for(const [id,open] of [['#svgFile',f=>openSVG(f,importing)],['#designFile',openDesign]])$(id).onchange=e=>{
+  const [file]=e.target.files
+  e.target.value=''
+  if(file)open(file)
+}
+addEventListener('dragover',e=>e.preventDefault())
 addEventListener('drop',e=>{
   e.preventDefault()
-  const file=e.dataTransfer.files[0]
-  if(!file||building||document.querySelector('dialog.paths[open]'))return
-  const type=/\.json$/i.test(file.name)?'json':chosenTab==='flutes'?'fluteSvg':
-    e.target.closest('#frames,#uploadFrame,#frameSlot')?'frameSvg':'svg'
-  receive(file,type)
+  const [file]=e.dataTransfer.files
+  if(!file||document.querySelector('dialog[open]'))return
+  if(/\.json$/i.test(file.name))openDesign(file)
+  else openSVG(file,e.target.closest?.('[data-layer]')?.dataset.layer??(tab==='flutes'?'symbol':'motif'))
 })
 
-const sliders=[['scale','Size',35,145,'%'],['turn','Rotation',-180,180,'°'],['offset','Position',-19,19,'mm'],
-  ['fScale','Size',20,160,'%'],['fTurn','Rotation',-180,180,'°'],['fOffset','Position',-19,19,'mm'],
-  ['fluteScale','Size',40,100,'%'],['fluteTurn','Rotation',-180,180,'°'],
-  ['textScale','Size',50,150,'%'],['textTurn','Rotation',-180,180,'°'],
-  ['step','Step',-180,180,'°'],['trim','Legacy trim',-10,10,'mm'],['boreMm','Modeled diameter',12.8,13.6,'mm']]
-for(const [id,label,min,max,unit] of sliders){
-  const fit=id==='trim'||id==='boreMm',global=fit||id==='step'
-  const wrap=document.createElement('div')
-  wrap.className='slider'
-  wrap.id='wrap-'+id
-  const flute=id.startsWith('flute'), text=id.startsWith('text')
-  const prefix=text?'Flute text ':flute?'Flute symbol ':id.startsWith('f')?'Frame ':''
-  wrap.innerHTML=(fit?'':'<label for="'+id+'">'+label+'</label>')+
-   '<input id="'+id+'" type="range" aria-label="'+prefix+label+'" min="'+min+'" max="'+max+'">'+
-   (fit?'<output for="'+id+'"></output>':'<span class="number"><input type="number" aria-label="'+prefix+label+' value" min="'+min+'" max="'+max+'"><b>'+unit+'</b></span>')
-  $(fit?'#bore':id==='step'?'#stepSlider':flute?'#markSliders':text?'#textSliders':'#sliders').append(wrap)
-  const range=$('#'+id)
-  const apply=global?update:change
-  range.oninput=()=>apply({[id]:Number(range.value)},true)
-  range.onchange=()=>commit()
-  if(id==='boreMm')range.step='0.05'
-  if(!fit){
-    const field=wrap.querySelector('input[type=number]')
-    field.onchange=()=>{field.value=field.value===''?range.value:Math.max(min,Math.min(max,Math.round(Number(field.value))));apply({[id]:+field.value})}
-    field.onkeydown=e=>{if(e.key==='Enter')field.blur()}
-  }
-}
-all('[data-length]').forEach(b=>b.onclick=()=>{
-  const lengthMm=Number(b.dataset.length)
-  if(lengthMm!==design.lengthMm)update({lengthMm})
-})
-const resetStraight=()=>update({boreMm:DEFAULT_BORE_MM,trim:0})
-$('#straight').onclick=resetStraight
-$('#resetFit').onclick=()=>design.boreMm===null?update({trim:0}):resetStraight()
-
-all('[data-text-mode]').forEach(b=>b.onclick=()=>change({textMode:b.dataset.textMode}))
-all('[data-text-angle]').forEach(b=>b.onclick=()=>{
-  change({textTurn:+b.dataset.textAngle,textMode:'letters'})
-  if(+b.dataset.textAngle)readText()
-  else view('flute',Math.max(scope,0))
-})
-
-for(const id of ['lettering','paw','engrave','fluteEtch','dots'])$('#'+id).onchange=e=>{
-  change({[id]:e.target.checked})
-  view(id==='dots'?'rear':'flute',id==='dots'?0:Math.max(scope,0))
-}
-for(const id of ['left','right']){
-  const input=$('#'+id)
-  input.oninput=()=>{
-    const value=cleanText(input.value),at=input.selectionStart
-    if(value!==input.value){input.value=value;input.setSelectionRange(at,at)}
-    change({[id]:value},true)
-  }
-  input.onblur=()=>commit()
-  input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
-}
-$('#seeDots').onclick=()=>view('rear')
-$('#restoreMarks').onclick=()=>{
-  update(changes(design,-1,defaults(letters.filter(k=>!['fluteArt','fluteMasks'].includes(k)))))
-  focusScope(-1)
-}
-for(const key of ['toes','pips']){
-  all('[data-'+key+']').forEach(b=>b.onclick=()=>{
-    change({[key]:+b.dataset[key]})
-    if(key==='pips')view('rear')
-    else view('flute',Math.max(scope,0))
-  })
-}
-$('#bigCount').onclick=()=>change({motifToes:selected().motifToes===-1?31:-1})
-$('#motifToes').innerHTML=Array.from({length:5},(_,i)=>'<button class="outline" data-big="'+i+'" aria-label="Motif toe '+(i+1)+'">'+(i+1)+'</button>').join('')
-all('[data-big]').forEach(b=>b.onclick=()=>change({motifToes:rendered().motifToes^1<<b.dataset.big}))
-$('#pipCount').innerHTML=Array.from({length:6},(_,i)=>'<button class="outline" data-pip="'+i+'" aria-label="'+i+' rear dots">'+i+'</button>').join('')
-all('[data-pip]').forEach(b=>b.onclick=()=>{change({pips:+b.dataset.pip});view('rear')})
-const [heel,...digits]=orderedPaw(library.paw)
-function pawGraphic(mask,engrave=true){
-  return '<svg aria-hidden="true" viewBox="-4 -3 8 6"><path fill="currentColor" d="'+pathFor([heel])+'"/>'+
-    digits.map((toe,i)=>'<path d="'+pathFor([toe])+'" '+(mask&1<<i?'fill="currentColor"':
-      'fill="none" stroke="'+(engrave?'#9191a5':'transparent')+'" stroke-width=".12"')+'/>').join('')+'</svg>'
-}
-function symbolGraphic(a){
-  if(!a.paw)return ''
-  if(a.fluteMark==='paw')return pawGraphic(a.toes,a.engrave)
-  const loops=fluteShape(a,library)
-  const recess=fluteRecess(a,library)
-  if(!loops.length&&!recess.length)return ''
-  return '<svg aria-hidden="true" viewBox="-3.5 -3 7 6">'+
-    (recess.length?'<path fill="currentColor" opacity=".23" d="'+pathFor(recess)+'"/>':'')+
-    '<path fill="currentColor" d="'+pathFor(loops)+'"/></svg>'
-}
-const phases=['Waxing crescent','First quarter','Full moon','Last quarter','Waning crescent']
-function symbolName(a){
-  if(!a.paw)return 'No symbol'
-  const n=a.fluteStage
-  if(a.fluteMark==='paw')return countBits(a.toes)+' toes'
-  if(!n)return fluteChoices[a.fluteMark]||'Custom SVG'
-  if(a.fluteMark==='moon')return phases[n-1]
-  const count=markCount(a)
-  return count+(a.fluteMark==='flower'?' petal':' spark')+(count===1?'':'s')
-}
-// Place real button targets at each contour's center. A fixed drawing
-// scale keeps the targets in place even when every spark is switched off.
-const picker=$('#shapePicker')
-let pickerTarget
-function setShapes(bits){
-  const {fluteMark,index}=pickerTarget
-  change({[patternField(fluteMark)]:bits})
-  view('flute',index)
-}
-function buildPicker(mark){
-  const bloom=mark==='flower', field=patternField(mark)
-  const shapes=patternArt(mark,5)
-  const span=5.6, size=1.8
-  const svg=(loop,x,y,w)=>'<svg aria-hidden="true" viewBox="'+[x-w/2,-y-w/2,w,w].join(' ')+'"><path d="'+pathFor([loop])+'"/></svg>'
-  picker.ariaLabel='Toggle individual '+field
-  picker.innerHTML=bloom?svg(shapes.shift(),0,0,span):''
-  shapes.forEach((loop,i)=>{
-    const middle=values=>(Math.min(...values)+Math.max(...values))/2
-    const x=middle(loop.map(p=>p[0])),y=middle(loop.map(p=>p[1]))
-    const b=document.createElement('button')
-    b.dataset[bloom?'petal':'spark']=i
-    b.title=b.ariaLabel=bloom?'Petal '+(i+1):i?'Spark '+(i+1):'Center spark'
-    b.innerHTML=svg(loop,x,y,size)
-    b.style.width=b.style.height=100*size/span+'%'
-    b.style.left=(50+100*x/span)+'%'
-    b.style.top=(50-100*y/span)+'%'
-    b.onclick=()=>setShapes(pickerTarget[field]^(1<<i))
-    picker.append(b)
-  })
-}
-$('#fillShapes').onclick=()=>setShapes(pickerTarget[patternField(pickerTarget.fluteMark)]===31?0:31)
-function renderPicker(edit,arr){
-  const mark=edit.fluteMark,field=patternField(mark)
-  const active=arr.filter(a=>a.fluteMark===mark&&a.paw&&a.fluteStage)
-  const a=scope<0?active[0]:arr[scope]
-  $('#patternEditor').hidden=!field||!edit.fluteStage||!a
-  if($('#patternEditor').hidden)return
-  if(pickerTarget?.fluteMark!==mark)buildPicker(mark)
-  pickerTarget=a
-  picker.classList.toggle('engraved',a.fluteEtch)
-  picker.style.transform='rotate('+a.fluteTurn+'deg)'
-  const bits=a[field], noun=field.slice(0,-1)
-  all('#shapePicker button').forEach((b,i)=>set(b,bits&(1<<i)))
-  $('#litCount').textContent=countBits(bits)+' of 5 lit'
-  const varies=scope<0&&active.some(r=>r[field]!==bits)
-  $('#shapeHelp').textContent=scope<0?(varies?'Chamber '+(a.index+1)+' shown. ':'')+'Tap a '+noun+' to set the pattern for all '+fluteChoices[mark]+' symbols.':
-    'Tap any '+noun+' to switch it on or off for chamber '+(scope+1)+'.'
-  $('#fillShapes').textContent=bits===31?'Clear '+field:'Light all'
-}
-const stageButtons=Array.from({length:5},(_,i)=>{
-  const b=document.createElement('button')
-  b.innerHTML='<i></i><span></span>'
-  b.onclick=()=>{
-    if(scope<0)focusScope(i)
-    else{
-      const patch={fluteStage:i+1}
-      const field=patternField(selected().fluteMark)
-      if(field)patch[field]=-1
-      change(patch)
-      view('flute',scope)
-    }
-  }
-  $('#stageChoices').append(b)
-  return b
-})
-$('#patternAll').onclick=()=>focusScope(-1)
-const flowButtons=all('[data-flow]')
-for(const b of flowButtons)b.onclick=()=>{
-  const n=+b.dataset.flow
-  // Only reset the stage so that an individual chamber keeps its own
-  // lettering, position, color and choice of symbol.
-  const stage=scope>=0&&n===-1&&design.fluteStage<0?design.fluteStage:n
-  const patch={fluteStage:stage}
-  const field=patternField(selected().fluteMark)
-  if(field&&n!==0)patch[field]=scope<0?-1:undefined
-  change(patch)
-  view('flute',Math.max(0,scope))
-}
-function renderStages(edit,arr){
-  const mark=edit.fluteMark, isAll=scope<0, moon=mark==='moon'
-  $('#patternBox').hidden=!hasStages(mark)
-  if(!hasStages(mark))return
-  const bloom=mark==='flower',field=patternField(mark)
-  const noun=field||'phase'
-  const order=moon?'Phases':bloom?'Clockwise':'1–5 sparks'
-  const manual=field&&(isAll?edit[field]>=0||design.overrides.some(o=>field in o):field in design.overrides[scope])
-  const titles=isAll?[order,bloom?'5–1 petals':'Reverse','Classic']:['Follow pattern','','Classic']
-  flowButtons.forEach((b,i)=>{
-    b.hidden=!titles[i]
-    b.textContent=titles[i]
-    const match=isAll||i!==0?edit.fluteStage===+b.dataset.flow:edit.fluteStage<0
-    set(b,match&&(i===2||!manual))
-  })
-  // All shows the real sequence, including local exceptions. Selecting
-  // a chamber changes the row into a picker for that symbol's five stages.
-  $('#stageChoices').ariaLabel=isAll?'Preview and edit chambers':'Choose '+noun
-  stageButtons.forEach((b,i)=>{
-    const a=isAll?arr[i]:{...edit,fluteStage:i+1,petals:-1,sparks:-1}
-    if(isAll){
-      delete b.dataset.stage
-      b.dataset.preview=i
-      b.removeAttribute('aria-pressed')
-    }else{
-      delete b.dataset.preview
-      b.dataset.stage=i+1
-      set(b,field?!!edit.fluteStage&&arr[scope][field]===(1<<(i+1))-1:arr[scope].fluteStage===i+1)
-    }
-    b.title=b.ariaLabel=isAll?'Edit chamber '+(i+1)+' · '+symbolName(a):symbolName(a)
-    b.querySelector('i').innerHTML=symbolGraphic(a)
-    b.querySelector('span').textContent=i+1
-  })
-  renderPicker(edit,arr)
-  $('#patternAll').hidden=isAll
-  $('#etchOption').hidden=edit.fluteStage===0
-  $('#etchOption span').textContent=moon?'Engrave the moon’s dark side':'Engrave inactive '+field
-  $('#patternHelp').textContent=isAll?'Tap a chamber to change its '+(arr.every(a=>a.fluteMark===mark&&a.paw)?noun:'symbol')+'.':
-    'Chamber '+(scope+1)+' · '+symbolName(arr[scope])
-}
-$('#track').innerHTML='<svg aria-hidden="true" viewBox="-4 -3 8 6"><path fill="currentColor" d="'+pathFor([heel])+'"/></svg>'+
-  digits.map((toe,i)=>'<button data-toe="'+i+'" aria-label="Toe '+(i+1)+'" title="Toe '+(i+1)+'">'+artSVG([toe],0)+'</button>').join('')
-all('[data-toe]').forEach((b,i)=>{
-  const x=[-3.05,-1.66,0,1.66,3.05][i],y=[.79,1.55,1.77,1.55,.79][i]
-  b.style.left=(50+12.5*x)+'%';b.style.top=(50-100*y/6)+'%'
-  const w=[.56,.59,.61,.59,.56][i],h=[.8,.86,.92,.86,.8][i]
-  b.querySelector('svg').setAttribute('viewBox',[x-w-.1,-y-h-.1,2*w+.2,2*h+.2].join(' '))
-  b.onclick=()=>change({toes:rendered().toes^(1<<i)})
-})
-$('#strip').innerHTML=Array.from({length:5},(_,i)=>'<button data-row="'+i+'"><span>'+(i+1)+'</span><b></b><i></i><b></b><em></em></button>').join('')
-all('[data-row]').forEach((b,i)=>b.onclick=()=>{focusScope(i);$('.pane').scrollTop=0;if(mq.matches)window.scrollTo(0,0)})
-const mq=matchMedia('(max-width:850px)')
-function moveColors(){
-  const dock=$('.palettes')
-  if(mq.matches&&chosenTab==='colors')$('#colors').prepend(dock)
-  else $('#workspace').append(dock)
-}
-mq.addEventListener('change',moveColors)
-all('[data-tab]').forEach(b=>b.onclick=()=>{
-  chosenTab=b.dataset.tab
-  all('[data-tab]').forEach(tab=>{
-    const selected=tab===b
-    $('#'+tab.dataset.tab).hidden=!selected
-    set(tab,selected)
-  })
-  moveColors();renderControls();$('.pane').scrollTop=0
-  if(chosenTab==='flutes')view('flute',Math.max(scope,0))
-  if(chosenTab==='art')view('side',Math.max(scope,0))
-  if(mq.matches)window.scrollTo(0,0)
-})
-const colorRoles=['Body','Motif','Frame','Count marks']
-function paint(i,value,live=false){
-  const colors=design.colors.slice();colors[i]=value.toLowerCase()
-  update({colors},live)
-}
-$('#colorInputs').innerHTML=colorRoles.map((label,i)=>'<div class="row"><label><input type="color" id="c'+i+'">'+label+'</label><input type="text" id="hex'+i+'" maxlength="7" aria-label="'+label+' hex code" spellcheck="false"></div>').join('')
-colorRoles.forEach((_,i)=>{
-  const color=$('#c'+i),hex=$('#hex'+i)
-  color.oninput=()=>paint(i,color.value,true)
-  color.onchange=()=>commit()
-  hex.onchange=()=>{
-    const s=hex.value.trim().replace(/^#/,'')
-    if(/^[\da-f]{6}$/i.test(s))paint(i,'#'+s)
-    else{hex.value=design.colors[i].toUpperCase();toast('Enter a six-digit hex color.')}
-  }
-  hex.onkeydown=e=>{if(e.key==='Enter')hex.blur()}
-})
-$('#restoreColors').onclick=()=>{options=palette;update({colors:palette.at(-1).slice(1)});renderPalettes()}
-$('#economy').onclick=()=>{
-  const [body,accent]=design.colors
-  const ink=body===accent?(design.colors.find(v=>v!==body)||(body==='#b5a3ff'?'#252637':'#b5a3ff')):accent
-  const onlyFrame=!rows(design).some(a=>accentSlots(a).length)
-  // Only change the material of filled words. Preserve each chamber's
-  // choice between engraving and inlay, including mixed inscriptions.
-  const patch=changes(design,-1,defaults(Object.keys(inks)))
-  for(const key of Object.keys(textInks)){
-    patch[key]=design[key]===-1?-1:1
-    patch.overrides.forEach((o,i)=>{
-      const slot=(design.overrides[i][key]??design[key])===-1?-1:1
-      if(slot!==patch[key])o[key]=slot
-    })
-  }
-  update({...patch,colors:[body,ink,onlyFrame?ink:body,ink]})
-  toast(onlyFrame?'Applied the accent color to the frame.':'Frame matches body. Marks match motif.')
-}
-function dots(colors){
-  return '<span class="mini">'+[...new Set(colors)].map(v=>'<i style="background:'+v+'"></i>').join('')+'</span>'
-}
-function renderPalettes(){
-  const a=rendered()
-  const loops=transform(a,library).loops
-  const artwork=pathFor(loops)
-  const frame=pathFor(transform(a,library,true).loops)
-  $('#swatches').innerHTML=options.map(([label,...c],i)=>{
-    const graphic='<svg aria-hidden="true" viewBox="-31 -13.5 62 27"><path fill="'+(c[0]===c[a.frameInk]?'#ffffff25':c[a.frameInk])+'" d="'+frame+'"/><path fill="'+c[a.motifInk]+'" d="'+artwork+'"/></svg>'
-    return '<button class="swatch" data-palette="'+i+'" aria-label="'+label+' palette"><span class="strip" style="--swatch:'+c[0]+'">'+graphic+'</span><span class="caption">'+label+dots(c)+'</span></button>'
-  }).join('')
-  all('[data-palette]').forEach((b,i)=>b.onclick=()=>update({colors:options[i].slice(1)}))
-  highlight()
-}
-function highlight(){
-  all('[data-palette]').forEach((b,i)=>set(b,same(design.colors,options[i].slice(1))))
-}
-const variants=[
- ['Lichen','19392e','d2e794','6cba8c'],['Dusk','27223d','fc91a8','887fd3'],['Sorbet','ffcfac','8a3154','c6566a'],
- ['Moss','29352a','edd7ab','a6be60'],['Breeze','bfe4ee','183664','3778a9'],['Opal','eeeade','3e487b','8d6fb7'],
- ['Magma','351c25','ff945c','ef5b4d'],['Lagoon','102c40','7bc9ff','41dcba'],['Quartz','382e49','efd7ff','c994f2'],
- ['Pollen','282730','ffe198','e99552'],['Cloud','e4defb','3d3156','8864a8'],['Gilt','262529','f6c571','bf955e'],
- ['Clay','50271e','f8be99','dea274'],['Arctic','132c46','d8faff','71bae7'],['Cherry','431927','ffa6bd','eb6389'],
-].map(([l,b,m,f])=>[l,'#'+b,'#'+m,'#'+f,'#'+m])
+// ---- Colors --------------------------------------------------------------------
+const white='#f4f1ea'
+const colorways=[
+  ['Mind Cannon','000000','c52c18'],['Iris','252637','b5a3ff','7d92d5'],['Tide','112f3a','a1f4e6','4dbbad'],['Solstice','40232e','ffce82','f38d71'],
+  ['Orchid','462848','ffc1dc','c982c0'],['Blueprint','1f2024','2795f4'],['Lichen','19392e','d2e794','6cba8c'],['Dusk','27223d','fc91a8','887fd3'],
+  ['Sorbet','ffcfac','8a3154','c6566a'],['Moss','29352a','edd7ab','a6be60'],['Breeze','bfe4ee','183664','3778a9'],['Opal','eeeade','3e487b','8d6fb7'],
+  ['Magma','351c25','ff945c','ef5b4d'],['Lagoon','102c40','7bc9ff','41dcba'],['Quartz','382e49','efd7ff','c994f2'],['Pollen','282730','ffe198','e99552'],
+  ['Gilt','262529','f6c571','bf955e'],['Cherry','431927','ffa6bd','eb6389'],
+].map(([name,...c])=>[name,[...c.map(v=>'#'+v),white,'#8a8f9c'].slice(0,4)])
+let ideas=colorways.slice(0,6)
 $('#shuffle').onclick=()=>{
-  const pool=[...palette,...variants].filter(p=>!options.includes(p))
-  options=Array.from({length:5},()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0])
-  renderPalettes()
+  const rest=colorways.filter(c=>!ideas.includes(c))
+  ideas=Array.from({length:6},()=>rest.splice(Math.floor(Math.random()*rest.length),1)[0])
+  renderColors()
 }
-function paintPanel(){
-  scene.paint(design.colors)
-  colorRoles.forEach((_,i)=>{
-    $('#c'+i).value=design.colors[i]
-    $('#hex'+i).value=design.colors[i].toUpperCase()
+$('#addColor').onclick=()=>update({...design,colors:[...design.colors,[white,'#8a8f9c','#2795f4','#e8b04a'].find(c=>!design.colors.includes(c))]})
+function setColor(i,value,live){
+  update({...design,colors:design.colors.map((c,j)=>i===j?value:c)},live)
+}
+function renderColors(){
+  const {colors}=design,a=shownChamber()
+  const art=[template(a,'motif'),template(a,'symbol'),template(initial,'motif')].find(loops=>loops.length)
+  const size=Math.max(...art.flat(2).map(Math.abs))*1.25
+  fill($('#filaments'),colors.map((_,i)=>'<div class="row"><label><input type="color" data-color="'+i+'">'+(i?'Color '+(i+1):'Cylinder')+'</label>'+
+    '<input type="text" data-hex="'+i+'" maxlength="7" spellcheck="false" aria-label="'+(i?'Color '+(i+1):'Cylinder')+' hex code">'+
+    (i?'<button class="icon" data-remove="'+i+'" aria-label="Remove color '+(i+1)+'">'+icon('X')+'</button>':'<span class="icon"></span>')+'</div>').join(''))
+  all('[data-color]').forEach(el=>{
+    el.oninput=()=>setColor(+el.dataset.color,el.value,true)
+    el.onchange=finish
   })
-  const colors=[...new Set(design.colors)]
-  $('#reuse').innerHTML=colorRoles.map((role,i)=>'<div class="row">'+role+'<div>'+colors.map(v=>'<button data-at="'+i+'" data-ink="'+v+'" aria-label="Set '+role+' to '+v+'" aria-pressed="'+(design.colors[i]===v)+'" title="'+v+'" style="background:'+v+'"></button>').join('')+'</div></div>').join('')
-  all('[data-ink]').forEach(b=>b.onclick=()=>paint(+b.dataset.at,b.dataset.ink))
-  highlight()
+  all('[data-hex]').forEach(el=>el.onchange=()=>{
+    const hex=el.value.trim().replace(/^#?/,'#').toLowerCase()
+    if(/^#[\da-f]{6}$/.test(hex))setColor(+el.dataset.hex,hex)
+    else{toast('Type a color like #c52c18.');renderColors()}
+  })
+  all('[data-remove]').forEach(el=>el.onclick=()=>update(removeColor(design,+el.dataset.remove)))
+  all('[data-color]').forEach((el,i)=>el.value=colors[i])
+  all('[data-hex]').forEach((el,i)=>el.value=colors[i])
+  $('#addColor').disabled=colors.length===4
+  fill($('#colorways'),ideas.map(([name,c],i)=>'<button data-idea="'+i+'"><span style="background:'+c[0]+';color:'+c[Math.min(1,colors.length-1)]+'">'+
+    picture(art,size)+'</span>'+name+'</button>').join(''))
+  all('[data-idea]').forEach((el,i)=>{
+    const idea=ideas[i][1].slice(0,colors.length)
+    press(el,same(idea,colors))
+    el.onclick=()=>update({...design,colors:idea})
+  })
+  scene?.paint(colors)
 }
-function inkRows(roles){
-  return Object.entries(roles).map(([key,label])=>'<div class="row"><span>'+label+'</span><div role="group" aria-label="'+label+' color">'+
-    (key in textInks?'<button class="engrave" data-role="'+key+'" data-slot="-1" aria-label="Engrave '+label.toLowerCase()+'">Engrave</button>':'')+
-    colorRoles.map((role,i)=>'<button data-role="'+key+'" data-slot="'+i+'" aria-label="'+label+' uses '+role+' color" title="'+role+'"></button>').join('')+'</div></div>').join('')
+function renderInks(){
+  const labels={leftInk:$('#firstWord').textContent,rightInk:$('#secondWord').textContent}
+  for(const el of all('[data-inks]')){
+    const key=el.dataset.inks,isText=key in labels,choice=(value,text,style='')=>'<button data-key="'+key+'" data-value="'+value+'" '+style+'>'+text+'</button>'
+    fill(el,'<span></span>'+design.colors.map((c,i)=>
+      choice(i,'','class="swatch" style="background:'+c+'" title="'+(i?'Color '+(i+1):'Cylinder color')+'" aria-label="'+(i?'Color '+(i+1):'Cylinder color')+'"')).join('')+
+      (isText?choice(-1,'Engrave','class="outline"'):''))
+    el.firstChild.textContent=isText?labels[key]+' color':'Color'
+  }
 }
-$('#inks').innerHTML=inkRows(inks)
-$('#textInks').innerHTML=inkRows(textInks)
-all('[data-role]').forEach(b=>b.onclick=()=>{
-  const key=b.dataset.role
-  change({[key]:+b.dataset.slot})
-  if(key in textInks)view(upright?'upright':'flute',Math.max(scope,0))
-})
-$('#resetInks').onclick=()=>change(defaults(Object.keys(inks)))
-function renderControls(){
-  const edit=selected(), a=rendered(),isAll=scope<0,arr=rows(design)
-  $('#scope').hidden=chosenTab==='fit'
-  $('#target').textContent=isAll?'Edit all chambers':'Edit chamber '+(scope+1)
-  $('#resetScope').textContent=isAll?'Clear overrides':'Use shared settings'
-  $('#resetScope').hidden=isAll?!design.overrides.some((o,i)=>hasOverride(i)):!hasOverride(scope)
-  all('[data-scope]').forEach(b=>{
+
+// ---- Showing the current state --------------------------------------------------
+function refresh(){
+  const focused=document.activeElement
+  const d=current(),a=shownChamber(),vertical=Math.round(d.textTurn/90)%2!==0
+  $('#undo').disabled=!undo.length&&!held
+  $('#redo').disabled=!redo.length
+  if(document.activeElement!==$('#title'))$('#title').value=design.title
+  document.title=design.title+' · Cylinder Studio'
+  all('[data-tab]').forEach(b=>{
+    press(b,b.dataset.tab===tab)
+    $('#'+b.dataset.tab).hidden=b.dataset.tab!==tab
+  })
+  $('#scope').hidden=!partsOf[tab]
+  all('#scope [data-scope]').forEach(b=>{
     const i=+b.dataset.scope
-    set(b,i===scope)
-    b.classList.toggle('varies',i>=0&&hasOverride(i))
+    press(b,i===scope)
+    b.classList.toggle('local',i>=0&&isLocal(i))
   })
-  for(const [key,slot,label] of [['motif','#customSlot','Custom motif'],['frame','#frameSlot','Custom frame']]){
-    const art=edit[key==='motif'?'custom':'frameArt']
-    const el=$(slot)
-    if(art!==el.paths){
-      el.paths=art
-      el.innerHTML=art?'<button class="tile" data-'+key+'="custom">'+artSVG(art,key==='frame'?29:0)+label+'</button>':''
-      if(art)el.firstChild.onclick=()=>selectLayer(key,'custom')
-    }
-    all('[data-'+key+']').forEach(b=>set(b,edit[key]===b.dataset[key]&&(key!=='motif'||isAll||design.panels&1<<scope)))
+  $('#reset').hidden=scope<0&&!design.overrides.some((_,i)=>isLocal(i))
+  $('#reset').disabled=scope>=0&&!isLocal(scope)
+  $('#reset').textContent=scope<0?'Make all chambers the same':'Reset chamber '+(scope+1)
+  $('#firstWord').textContent=vertical?'Top':'Left'
+  $('#secondWord').textContent=vertical?'Bottom':'Right'
+  for(const name of layers){
+    const custom=$('[data-key='+name+'][data-value=custom]')
+    custom.hidden=!d[name+'Art']
+    if(d[name+'Art'])fill(custom.firstElementChild,name==='frame'?picture(d.frameArt,28,12):thumbnail(d[name+'Art']))
+    $('[data-edit='+name+']').disabled=d[name]==='none'
+    $('[data-while='+name+']').hidden=d[name]==='none'
+    if(name!=='symbol')$('[data-slider='+name+'Shift]').hidden=d[name+'Pair']
+    const {limit}=place(a,name)
+    $('[data-limit='+name+']').textContent=limit<.995?'Shown at '+Math.round(d[name+'Scale']*limit)+'% to fit the space.':''
   }
-  $('#editMotif').disabled=edit.motif==='none'
-  $('#editFrame').disabled=edit.frame==='none'
-  $('#bigPaw').hidden=edit.motif!=='paw'
-  all('[data-big]').forEach(b=>set(b,a.motifToes&1<<b.dataset.big))
-  $('#bigCount').textContent=edit.motifToes===-1?'Show all toes':'Count 1–5'
-  if(edit[layer]==='none')layer=layer==='frame'?'motif':'frame'
-  const frame=layer==='frame',pair=frame?edit.fPair:edit.pair
-  all('[data-layer]').forEach(b=>{
-    set(b,b.dataset.layer===layer)
-    b.disabled=edit[b.dataset.layer]==='none'
-  })
-  $('#transforms').hidden=edit.frame==='none'&&edit.motif==='none'
-  $('#repeat').hidden=edit.motif==='none'||!isAll
-  $('#clear span').textContent=isAll?'Clear artwork':'Clear chamber '+(scope+1)
-  set($('#flip'),frame?edit.fFlip:edit.flip)
-  set($('#pair'),pair)
-  all('[data-panel]').forEach(b=>set(b,design.panels&1<<b.dataset.panel))
-  all('[data-length]').forEach(b=>set(b,Number(b.dataset.length)===design.lengthMm))
-  const legacy=design.boreMm===null
-  for(const [id,,min,max] of sliders){
-    const val=id==='turn'&&!isAll?a.turn:edit[id],r=$('#'+id)
-    const wrap=$('#wrap-'+id)
-    if(id==='trim'||id==='boreMm'){
-      wrap.hidden=(id==='trim')!==legacy
-      if(wrap.hidden)continue
-    }else wrap.hidden=!id.startsWith('flute')&&!id.startsWith('text')&&!['trim','step'].includes(id)&&(id.startsWith('f')!==frame||pair&&id.toLowerCase()==='offset')
-    r.value=val
-    r.style.setProperty('--progress',(val-min)/(max-min)*100+'%')
-    if(id==='boreMm')r.nextElementSibling.value=r.ariaValueText=val.toFixed(2)+' mm'
-    else if(id!=='trim')r.nextElementSibling.firstChild.value=val
-    else r.nextElementSibling.value=r.ariaValueText=(val>0?'+':'')+(val/100).toFixed(2)+' mm'
+  all('[data-direction]').forEach(b=>press(b,d.textTurn===+b.dataset.direction))
+  $('#thin').hidden=!caption(a.left,a.right,a.textScale,a.textTurn).thin
+  $('#dotsHelp').textContent=symbols[a.symbol]?.parts?'Auto adds one dot for each lit '+symbols[a.symbol].part+'.':
+    symbols[a.symbol]?'Auto shows which phase it is, 1 to 5.':'Auto shows the chamber number.'
+  renderInks()
+  renderColors()
+  renderParts()
+  for(const el of all('[data-key]')){
+    const {key,value}=el.dataset
+    if(value!==undefined){if(!el.closest('#parts'))press(el,String(d[key])===value)}
+    else if(el.type==='checkbox')el.checked=d[key]
+    else if(el!==document.activeElement||el.type==='range')el.value=key==='boreMm'&&el.type==='number'?d[key].toFixed(2):d[key]
+    if(el.type==='range')el.style.setProperty('--at',(d[key]-el.min)/(el.max-el.min)*100+'%')
   }
-  const {ratio}=transform({...edit,motifToes:a.motifToes},library,frame)
-  $('#fitNote').hidden=ratio>.998
-  $('#fitNote').textContent='Size limited to '+Math.round((frame?edit.fScale:edit.scale)*ratio)+'% to keep the '+layer+' inside the panel.'
-  $('#fitHelp').textContent=legacy?'Saved stepped bores · diameter trim':'Straight bores · modeled diameter for all five chambers'
-  $('#straight').hidden=$('#dimensions').hidden=!legacy
-  $('.fitLabels').innerHTML=legacy?'<span>−0.10 mm</span><span>+0.10 mm</span>':'<span>12.80 mm</span><span>13.60 mm</span>'
-  if(legacy)$('#dimensions').innerHTML='<dl><dt>Rear bore</dt><dd>'+(12.8+design.trim/100).toFixed(2)+' mm</dd><dt>Front bore</dt><dd>'+(14+design.trim/100).toFixed(2)+' mm</dd></dl>'
-  for(const id of ['lettering','paw','engrave','fluteEtch','dots'])$('#'+id).checked=edit[id]
-  for(const id of ['left','right'])if($('#'+id).value!==edit[id])$('#'+id).value=edit[id]
-  $('#letterOptions').hidden=!edit.lettering
-  const captions=isAll?arr:[a]
-  all('[data-text-mode]').forEach(b=>set(b,captions.every(r=>r.textMode===b.dataset.textMode)))
-  all('[data-text-angle]').forEach(b=>set(b,captions.every(r=>r.textTurn===+b.dataset.textAngle&&(!r.textTurn||r.textMode==='letters'))))
-  $('#textHelp').textContent=edit.textMode==='words'?
-    'Each word turns as a unit. Short words have more room to rotate.':
-    edit.textTurn===-90?'In upright view, the left field reads above the symbol and the right field below.':
-    'Vertical stacks the letters. Size and rotation apply to both sides of the symbol.'
-  if(chosenTab==='flutes'&&edit.lettering){
-    const layout=caption(a.left,a.right,a)
-    $('#textFit').hidden=!layout.thin&&!layout.limited
-    $('#textFit').textContent=layout.thin?
-      'Fine strokes may disappear in the slice. '+(a.textMode==='words'&&layout.limited?'Try turning each letter.':'Try fewer letters or a larger size.'):
-      'Text scaled down to fit inside the flute.'
-  }
-  const slot=$('#fluteSlot')
-  if(slot.paths!==edit.fluteArt){
-    slot.paths=edit.fluteArt
-    slot.innerHTML=slot.paths?'<button class="tile" data-mark="custom">'+artSVG(slot.paths)+'Custom SVG</button>':''
-    if(slot.paths)slot.firstChild.onclick=()=>selectMark('custom')
-  }
-  all('[data-mark]').forEach(b=>set(b,edit.paw&&edit.fluteMark===b.dataset.mark))
-  $('#pawOptions').hidden=!edit.paw||edit.fluteMark!=='paw'
-  $('#markOptions').hidden=!edit.paw||edit.fluteMark==='paw'
-  renderStages(edit,arr)
-  const marks=isAll?arr:[a]
-  const visible=marks.filter(r=>r.paw)
-  const activePattern=visible.some(r=>r.fluteStage)
-  const field=activePattern&&visible.every(r=>r.fluteStage&&r.fluteMark===visible[0].fluteMark)&&patternField(visible[0].fluteMark)
-  $('[data-pips="-3"]').textContent=field?'Match '+field:activePattern?'Match stage':'Match toes'
-  $('#matchNote').hidden=edit.pips!==-3||!marks.some(r=>r.paw&&r.fluteMark!=='paw')
-  $('#matchNote').textContent=field==='petals'?'Each lit petal adds one rear dot. The center stays lit and doesn’t count.':
-    field==='sparks'?'Each lit spark adds one rear dot, including the center spark.':
-    activePattern?'Dots follow lit petals, lit sparks or the moon phase. Other symbols use the saved toe count.':
-    'Match toes uses the saved paw pattern for other symbols.'
-  $('#dotOptions').hidden=!edit.dots
-  for(const key of ['toes','pips']){
-    all('[data-'+key+']').forEach(b=>set(b,+b.dataset[key]===edit[key]&&(!isAll||!design.overrides.some(o=>key in o))))
-  }
-  all('[data-pip]').forEach(b=>set(b,+b.dataset.pip===edit.pips&&(!isAll||!design.overrides.some(o=>'pips' in o))))
-  all('[data-toe]').forEach(b=>set(b,a.toes&1<<b.dataset.toe))
-  $('#track').classList.toggle('engraved',edit.engrave)
-  $('#inlineMark').innerHTML=symbolGraphic(a)
-  const varying=isAll&&arr.some(o=>o.toes!==a.toes)
-  $('#toeHelp').textContent=varying?'Showing chamber 1. Tap a toe to use that pattern on all five, or choose a chamber above.':
-    'Tap a toe to turn it on or off '+(isAll?'on all five paws.':'on chamber '+(scope+1)+'.')
-  all('[data-row]').forEach((b,i)=>{
-    const r=arr[i]
-    b.querySelector('b').textContent=r.left
-    const graphic=symbolGraphic(r)
-    b.querySelector('i').innerHTML=graphic
-    b.querySelector('b:last-of-type').textContent=r.right
-    b.querySelector('em').textContent=r.pips+' dot'+(r.pips===1?'':'s')
-    const label=graphic?symbolName(r):'no symbol'
-    b.ariaLabel='Edit flute '+(i+1)+', '+r.left+' '+r.right+', '+label+', '+r.pips+' dots'
-    set(b,i===scope)
-  })
-  all('[data-role]').forEach(b=>{
-    const {slot,role}=b.dataset
-    set(b,isAll?arr.every(r=>r[role]===+slot):edit[role]===+slot)
-    if(+slot>=0)b.style.backgroundColor=design.colors[slot]
-  })
-  $('#inkTip').textContent='Pick a swatch for each detail '+(isAll?'across all chambers.':'on chamber '+(scope+1)+'.')
+  // Some controls are redrawn. Put the keyboard focus back where it was.
+  if(!focused.isConnected)$(Object.entries(focused.dataset).map(([k,v])=>'[data-'+k+'="'+v+'"]').join(''))?.focus()
+  if(built!==shape(design))build()
+  showStatus()
 }
-function refresh(prev={}){
-  if(prev.title!==design.title){
-    $('#title span').textContent=design.title
-    document.title=design.title+' · Cylinder Studio'
-  }
-  renderControls()
-  if(prev.colors!==design.colors)paintPanel()
-  if(Object.keys(initial).some(k=>!['colors','title','v'].includes(k)&&prev[k]!==design[k])){
-    renderPalettes()
-    regenerate()
-  }
-  updateColorCount()
+
+// ---- Dialogs ---------------------------------------------------------------------
+const dialog=$('#dialog')
+function openDialog(title,html){
+  $('#dialog h2').textContent=title
+  $('#content').innerHTML=html
+  if(!dialog.open)dialog.showModal()
 }
-$('#title').onclick=()=>{
-  openDialog('Rename design','<form><input type="text" maxlength="48" aria-label="Design name" required><button class="primary wide">Save name</button></form>')
-  const field=$('#content input')
-  field.value=design.title
-  field.focus();field.select()
-  $('#content form').onsubmit=e=>{
-    e.preventDefault()
-    if(!field.value.trim())return
-    update({title:field.value.trim()});modal.close()
-  }
+$('#close').onclick=()=>dialog.close()
+dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()})
+
+function replaceDesign(next){
+  scope=-1
+  update(next)
+  show('studio')
+}
+function keepCopy(){
+  const saved=savedDesigns()
+  return saved.some(d=>same(d,design))||store(SAVED,[design,...saved])
+}
+$('#designs').onclick=function open(){
+  const saved=savedDesigns()
+  openDialog('Designs','<button class="primary wide" id="keep">'+icon('Save')+'Save “<span></span>”</button><div id="saved"></div>'+
+    '<div class="pair"><button class="outline" id="toFile">'+icon('Download')+'Save a file</button><button class="outline" id="fromFile">'+icon('FolderOpen')+'Open a file</button></div>'+
+    '<button class="link" id="startOver">'+icon('RotateCcw')+'Start over with the original design</button>')
+  $('#keep span').textContent=design.title
+  $('#keep').onclick=()=>{if(keepCopy())open()}
+  $('#keep').disabled=saved.some(d=>same(d,design))
+  $('#saved').innerHTML=saved.map((d,i)=>'<div class="row"><button class="outline" data-open="'+i+'">'+d.colors.map(c=>'<i style="background:'+c+'"></i>').join('')+'<span></span></button>'+
+    '<button class="icon" data-delete="'+i+'" aria-label="Delete">'+icon('Trash2')+'</button></div>').join('')||'<p class="help">Saved designs stay in this browser.</p>'
+  all('[data-open]').forEach((b,i)=>{
+    b.lastElementChild.textContent=saved[i].title
+    b.onclick=()=>{dialog.close();replaceDesign(saved[i])}
+  })
+  all('[data-delete]').forEach((b,i)=>b.onclick=()=>{
+    if(!confirm('Delete “'+saved[i].title+'”?'))return
+    if(store(SAVED,savedDesigns().filter(d=>!same(d,saved[i]))))open()
+  })
+  $('#toFile').onclick=()=>saveFile(JSON.stringify(design),'application/json',fileName(design.title)+'.json')
+  $('#fromFile').onclick=()=>$('#designFile').click()
+  $('#startOver').onclick=()=>{dialog.close();replaceDesign(initial)}
 }
 $('#share').onclick=()=>{
-  const url=sharingURL(design), long=url.length>8000
-  openDialog('Share design',
-    '<p>Anyone with this link gets an editable copy, including your artwork. Changes stay in their browser.</p>'+
-    (long?'<p>This SVG makes a long link. Send the design file if your messaging app clips it.</p>':'')+
-    '<input type="url" readonly aria-label="Design link" id="url">'+
-    '<button id="copy" class="primary wide">'+icon('Link2')+'Copy design link</button>'+
-    '<div class="row"><button id="saveJson" class="outline">'+icon('FileJson')+'Save design</button>'+
-    '<button id="loadJson" class="outline">'+icon('FolderOpen')+'Open design</button></div>'+
-    '<button class="outline wide" id="picture">'+icon('Picture')+'Save preview PNG</button>'+
-    '<p class="help">A design file is a small JSON you can open here or in the offline app. Use Export 3MF for printing.</p>')
-  $('#url').value=url
-  $('#url').onclick=e=>e.target.select()
+  const url=link(design)
+  openDialog('Share','<p>Anyone with the link gets their own copy to edit, with your artwork in it.</p>'+
+    (url.length>8000?'<p>Your drawings make this link long, and some messaging apps cut long links off. If it doesn’t open, use Designs → Save a file and send that.</p>':'')+
+    '<input type="url" id="link" readonly aria-label="Link"><button class="primary wide" id="copy">'+icon('Link2')+'Copy link</button>'+
+    '<button class="outline wide" id="png">'+icon('Picture')+'Save a picture</button>')
+  $('#link').value=url
+  $('#link').onfocus=e=>e.target.select()
   $('#copy').onclick=async()=>{
-    try{await navigator.clipboard.writeText(url)}
-    catch{
-      $('#url').select()
-      if(!document.execCommand('copy')){$('#copy').textContent='Select and copy the link above';return}
-    }
-    $('#copy').innerHTML=icon('Check')+'Link copied'
+    try{await navigator.clipboard.writeText(url);$('#copy').innerHTML=icon('Check')+'Copied'}
+    catch{$('#link').focus();toast('Copy the selected link.')}
   }
-  $('#saveJson').onclick=()=>saveFile(JSON.stringify(design),'application/json',fileStem()+'.json')
-  $('#loadJson').onclick=()=>$('#json').click()
-  $('#picture').disabled=!!(lastError||active)
-  $('#picture').onclick=()=>{
-    const link=document.createElement('a')
-    link.href=scene.capture();link.download=fileStem()+'.png';link.click()
+  $('#png').disabled=!scene
+  $('#png').onclick=()=>{
+    const a=document.createElement('a')
+    a.href=scene.picture()
+    a.download=fileName(design.title)+'.png'
+    a.click()
   }
 }
-function libraryDialog(){
-  openDialog('Design versions','<p>Keep up to 12 versions in this browser. Save a design file to take a version with you.</p>'+
-    '<button class="primary wide" id="snapshot">'+icon('Save')+'Save current version</button>'+
-    '<div id="list"></div><button id="reset" class="outline wide">'+icon('RotateCcw')+'Restore starting design</button>')
-  const label=design.title
-  $('#snapshot').disabled=versions.length>=12
-  $('#snapshot').onclick=()=>{
-    openDialog('Save a version','<form><input type="text" maxlength="48" aria-label="Version name" required><button class="primary wide">Save version</button></form>')
-    const field=$('#content input')
-    field.value=label.slice(0,41)+' '+(versions.length+1)
-    field.focus();field.select()
-    $('#content form').onsubmit=e=>{
-      e.preventDefault()
-      const title=field.value.trim()
-      if(!title)return
-      const next=[{...design,title},...versions]
-      if(store(versionKey,next)){versions=next;modal.close();toast('Version saved in this browser.')}
-      else $('#content').innerHTML='<p>Cannot save locally. Use Share → Save design to download a copy.</p>'
-    }
+$('#export').onclick=()=>{
+  const long=design.lengthMm>70,n=inks.length
+  openDialog('Export 3MF','<p><b>'+design.lengthMm.toFixed(1)+' mm long.</b> '+(long?'It needs the long printed carrier and won’t fit a stock blaster. For the stock swing arm, choose 62.1 mm on the Fit tab.':'It fits the stock swing arm. It’s too short for the long printed carrier.')+'</p>'+
+    '<p>The file is a Bambu Studio project for an A1 with a 0.4 mm nozzle and '+plural(n,'PLA filament')+'. In Bambu Studio:</p>'+
+    '<ol><li>Open it as a project and pick your printer and filaments.</li>'+(n>1?'<li>Recalculate the flushing volumes.</li>':'')+
+    '<li>Use the smooth plate, slice, and check that all five bores are open on the first layer.</li></ol>'+
+    '<button class="primary wide" id="download">'+icon('Download')+'Download</button>')
+  $('#download').onclick=()=>{
+    $('#download').disabled=true
+    $('#download').textContent='Preparing the file…'
+    send({design,save:true})
+    showStatus()
   }
-  versions.forEach((item,i)=>{
-    const row=document.createElement('div')
-    row.className='row'
-    row.innerHTML='<button class="outline version">'+dots(item.colors)+'<span></span></button><button class="icon" aria-label="Delete version">'+icon('Trash2')+'</button>'
-    row.querySelector('span:last-child').textContent=item.title
-    row.firstElementChild.onclick=()=>{modal.close();scope=-1;update(item);view('studio')}
-    row.lastElementChild.onclick=()=>{
-      openDialog('Delete saved version?','<p></p><button class="primary wide">Delete version</button>')
-      $('#content p').textContent=item.title
-      $('#content button').onclick=()=>{
-        const next=versions.filter((_,j)=>i!==j)
-        if(store(versionKey,next)){versions=next;libraryDialog()}
-      }
-    }
-    $('#list').append(row)
-  })
-  $('#reset').onclick=()=>{modal.close();scope=-1;options=palette;update(initial);renderPalettes();view('studio')}
 }
-$('#versions').onclick=libraryDialog
+
+// ---- Links -------------------------------------------------------------------------
+// A link becomes the current design. The one it replaces goes to Designs.
+function openLink(){
+  if(!location.hash.startsWith('#design='))return
+  try{
+    const next=decode(location.hash.slice(8))
+    if(!same(next,design)){
+      if(!same(design,initial)&&!keepCopy())return
+      replaceDesign(next)
+    }
+  }catch(e){toast(e.message.includes('Studio')?e.message:'This link is incomplete. Ask for it again, or for the design file.',8000)}
+  history.replaceState(null,'',location.pathname+location.search)
+}
+try{
+  scene=viewport($('#object'),()=>{view='';showView()})
+}catch{toast('This browser can’t show the 3D preview, but you can still design and export.',9000)}
 launch()
+openLink()
 refresh()
-showExample()
+show('studio')
+addEventListener('hashchange',openLink)
+addEventListener('pagehide',finish)

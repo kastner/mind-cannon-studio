@@ -1,179 +1,115 @@
-import {fluteSolids} from './flute.js'
-import {rearMarks} from './rear.js'
-import {STOCK_LENGTH_MM,applyTrim,validate,transform,names,rows,sequence,fluteShape,fluteRecess} from './model.js'
+// Builds the cylinder: one solid per filament, in print coordinates (mm, back
+// face at z=0). core.bin is the SR410 body at 62.1 mm with solid chambers and a
+// flat back. Its side walls run straight from z=5 to z=45.7, so a longer body
+// only needs its front moved.
+import {validate,chambers,place} from './model.js'
+import {caption} from './lettering.js'
 
-// Keep each operation's native temporaries alive only until the mesh snapshot.
-// The worker retains the four small source solids and last fixed preview.
-export function createEngine(mod, blobs, art) {
-  const {CrossSection:CS,Manifold:M,Mesh}=mod
-  const unpack=(key,trim=0)=>{
-    const b=blobs[key], [n,f]=new Uint32Array(b,0,2)
-    const xyz=new Float32Array(b,8,n*3).slice()
-    applyTrim(xyz,trim)
-    return new M(new Mesh({numProp:3,vertProperties:xyz,triVerts:new Uint32Array(b,8+12*n,f*3)}))
-  }
-  const core=unpack('core'), paws=unpack('paws'), dots=unpack('pips'), letters=unpack('words')
-  const makeDots=rearMarks(mod,dots)
-  let cacheKey, fixed, revision=0
-  const previewId=performance.timeOrigin
-  function snapshot(s,role){
-    const mesh=s.getMesh()
-    return {role,vertices:mesh.vertProperties,indices:mesh.triVerts}
-  }
-  return function compute(data,exporting=false,progress=()=>{}) {
-    const d=validate(data)
-    const extra=d.lengthMm-STOCK_LENGTH_MM
-    const allocations=[]
-    const keep=obj=>{allocations.push(obj);return obj}
-    const center=s=>extra?keep(s.translate([0,0,extra/2])):s
-    const together=items=>items.length===1?items[0]:keep(M.union(items))
-    // Bend strips independently: this keeps wide triangles from cutting
-    // through the cylinder and bounds the chord error to <0.005 mm.
-    function wrap(section,ri,ro){
-      const strips=[]
-      const {min,max}=section.bounds()
-      for(let i=Math.floor(min[1]);i<Math.ceil(max[1]);i++){
-        const band=keep(keep(CS.square([60,1])).translate([-30,i]))
-        const part=keep(section.intersect(band))
-        if(part.isEmpty())continue
-        const raw=keep(part.extrude(ro-ri))
-        strips.push(keep(raw.warpBatch(v=>{
+const STOCK=62.1, ORBIT=18, MOUTH=15, TAPER=1.2, SEGMENTS=180
+// Rear dots sit between the hub and the bores: mm from the axis, then sideways.
+const four=[[5.1,-1.55],[5.1,1.55],[6.9,-1.55],[6.9,1.55]]
+const dotLayouts=[[],[[6,0]],[[6,-1.13],[6,1.13]],[[6,-2.1],[6,0],[6,2.1]],four,[...four,[6,0]]]
+
+export function createEngine({CrossSection,Manifold,Mesh},buffer){
+  const [points,faces]=new Uint32Array(buffer,0,2)
+  const vertices=new Float32Array(buffer,8,points*3),triVerts=new Uint32Array(buffer,8+12*points,faces*3)
+  // Solids that the next build is likely to need again.
+  let kept=new Map()
+
+  return function build(data){
+    const d=validate(data),L=d.lengthMm,temporary=[],used=new Map()
+    const own=solid=>{temporary.push(solid);return solid}
+    function reuse(key,make){
+      if(!used.has(key))used.set(key,kept.get(key)??make())
+      return used.get(key)
+    }
+    const around=(solid,i)=>i?own(solid.rotate([0,0,72*i])):solid
+
+    const printable=flat=>!flat.isEmpty()&&flat.area()>.1&&!own(flat.offset(-.06)).isEmpty()
+    function draw(loops,label){
+      const flat=own(own(new CrossSection(loops)).simplify(.004))
+      if(!printable(flat))throw Error('The '+label+' is too fine to print. Try a bolder shape.')
+      return flat
+    }
+    // Bend a flat drawing onto a cylinder, x running from front to back.
+    // Narrow strips keep the flat triangles within 0.005 mm of the curve.
+    function wrap(flat,{radius,strip,depth,at}){
+      const {min,max}=flat.bounds(),strips=[]
+      for(let i=Math.floor(min[1]/strip);i<max[1]/strip;i++){
+        const part=own(flat.intersect(own(own(CrossSection.square([60,strip])).translate([-30,i*strip]))))
+        if(!part.isEmpty())strips.push(own(own(part.extrude(depth)).warpBatch(v=>{
           for(let k=0;k<v.length;k+=3){
-            const t=v[k+1]/30, r=ri+v[k+2], z=STOCK_LENGTH_MM/2-v[k]
-            v[k]=r*Math.cos(t);v[k+1]=r*Math.sin(t);v[k+2]=z
+            const [r,x]=at(v[k+2]),t=v[k+1]/radius
+            v[k+2]=L/2-v[k]
+            v[k]=x+r*Math.cos(t)
+            v[k+1]=Math.abs(r)*Math.sin(t)
           }
         })))
       }
-      return center(together(strips))
+      return Manifold.union(strips)
     }
+    // The outside is a 30 mm radius. Each flute is a 7 mm hollow around a
+    // point 32 mm from the center. Both return [radius, center] at a depth.
+    const outside=(from,to)=>({radius:30,strip:1,depth:to-from,at:h=>[from+h,0]})
+    const flute=(from,to)=>({radius:7,strip:.4375,depth:to-from,at:h=>[h-to,32]})
+    const cut=flute(6.82,7.39),raised=flute(6.84,8.22)
+    const inFlute=(loops,shape,label)=>reuse(JSON.stringify([label,shape.depth,L,loops]),()=>
+      own(wrap(draw(loops,label),shape)).rotate([0,0,36]))
+
     try{
-      progress('Fitting artwork')
-      const chambers=rows(d)
-      // Cache shared 2D operations within each build. Color assignments do
-      // not affect the cutouts and never require extra wrapping work.
-      const motifs=new Map(),frames=new Map(),elements=[]
-      const rotate=(part,i)=>i?keep(part.rotate([0,0,i*72])):part
-      for(const [i,a] of chambers.entries()){
-        const shape=transform(a,art).loops
-        const motifKey=JSON.stringify(shape)
-        if(shape.length&&!motifs.has(motifKey)){
-          const relief=keep(new CS(shape))
-          if(relief.isEmpty()||relief.area()<.25)throw Error('The motif has too little filled area. Try a bolder shape.')
-          motifs.set(motifKey,{relief,mesh:wrap(relief,28.8,30.28)})
+      const cuts=[],inks=d.colors.map(()=>[])
+      for(const [i,a] of chambers(d).entries()){
+        const motif=place(a,'motif').on,frame=place(a,'frame').on
+        if(motif.length)inks[a.motifInk].push(around(reuse(JSON.stringify(['motif',L,motif]),()=>
+          wrap(draw(motif,'motif'),outside(28.8,30.28))),i))
+        if(frame.length){
+          // Leave a gap around the motif so the two never touch. A large
+          // motif can cover the whole frame.
+          const solid=reuse(JSON.stringify(['frame',L,frame,motif]),()=>{
+            const gap=own(own(new CrossSection(motif)).offset(.26,'Round',2,12))
+            const rest=own(draw(frame,'frame').subtract(gap))
+            return printable(rest)?wrap(rest,outside(29.08,30.38)):Manifold.union([])
+          })
+          inks[a.frameInk].push(around(solid,i))
         }
-        const motif=motifs.get(motifKey)
-        if(motif)elements.push([a.motifInk,rotate(motif.mesh,i)])
-        if(a.frame==='none')continue
-        const outline=transform(a,art,true).loops
-        if(!outline.length)continue
-        const frameKey=motifKey+JSON.stringify(outline)
-        if(!frames.has(frameKey)){
-          const g=keep(new CS(outline))
-          if(g.isEmpty()||g.area()<.25)throw Error('The frame has too little filled area.')
-          const trimmed=motif?keep(g.subtract(keep(motif.relief.offset(.26,'Round',2,12)))):g
-          frames.set(frameKey,trimmed.isEmpty()?null:wrap(trimmed,29.08,30.38))
+        const words=caption(a.left,a.right,a.textScale,a.textTurn)
+        for(const side of ['left','right'])if(words[side].length){
+          const ink=a[side+'Ink'],solid=inFlute(words[side],ink<0?cut:raised,'text')
+          ;(ink<0?cuts:inks[ink]).push(around(solid,i))
         }
-        const frame=frames.get(frameKey)
-        if(frame)elements.push([a.frameInk,rotate(frame,i)])
+        const {on,off}=place(a,'symbol'),shift=loops=>loops.map(l=>l.map(([x,y])=>[x+words.center,y]))
+        if(on.length)inks[a.symbolInk].push(around(inFlute(shift(on),raised,'symbol'),i))
+        if(off.length)cuts.push(around(inFlute(shift(off),cut,'symbol'),i))
+        for(const [out,side] of dotLayouts[a.dots])
+          inks[a.dotsInk].push(around(own(own(Manifold.cylinder(.52,.65,.65,32)).translate([out,side,0])),i))
       }
-      const detail=chambers.map(a=>{
-        const {left,right,leftInk,rightInk,textScale,textTurn,textMode,paw,toes,engrave,pips,pawInk,pipInk}=a
-        return {left,right,leftInk,rightInk,textScale,textTurn,textMode,paw,toes,engrave,pips,pawInk,pipInk,
-          mark:paw?fluteShape(a,art):null,recess:fluteRecess(a,art)}
+      const body=reuse('body '+L+' '+d.boreMm,()=>{
+        const moved=vertices.slice(),r=d.boreMm/2
+        for(let i=2;i<moved.length;i+=3)if(moved[i]>30)moved[i]+=L-STOCK
+        const solid=own(new Manifold(new Mesh({numProp:3,vertProperties:moved,triVerts})))
+        const bore=own(own(Manifold.cylinder(L+2,r,r,SEGMENTS)).translate([ORBIT,0,-1]))
+        const taper=own(own(Manifold.cylinder(TAPER,MOUTH/2,r,SEGMENTS)).translate([ORBIT,0,0]))
+        const one=own(bore.add(taper))
+        return solid.subtract(own(Manifold.union([0,1,2,3,4].map(i=>around(one,i)))))
       })
-      const key=JSON.stringify([d.lengthMm,d.boreMm,d.trim,detail])
-      const preview=()=>({meshes:[...fixed,...elements.map(([role,s])=>snapshot(s,role))]})
-      if(!exporting&&cacheKey===key)return preview()
-      progress('Engraving the flutes')
-      let base=d.trim?keep(unpack('core',d.trim)):core
-      if(extra){
-        // Split long triangles in the straight section to keep the entire
-        // rear unchanged, including the drive and stepped chamber ramp.
-        const [front,rear]=base.splitByPlane([0,0,1],30).map(keep)
-        const extended=keep(front.warpBatch(v=>{
-          for(let i=2;i<v.length;i+=3)if(v[i]>30.01)v[i]+=extra
-        }))
-        base=keep(rear.add(extended))
-      }
-      if(d.boreMm!==null){
-        // Fill inside the 8 mm seat edge, then cut through both end faces.
-        const plugs=[],bores=[],mouths=[],r=d.boreMm/2
-        for(let i=0;i<5;i++){
-          const a=i*2*Math.PI/5,x=18*Math.cos(a),y=18*Math.sin(a)
-          const cylinder=(h,bottom,top,z=0)=>keep(keep(M.cylinder(h,bottom,top,180)).translate([x,y,z]))
-          plugs.push(cylinder(d.lengthMm,7.4,7.4))
-          bores.push(cylinder(d.lengthMm+2,r,r,-1))
-          mouths.push(cylinder(.7,7.1,r))
-        }
-        base=keep(keep(base.add(together(plugs))).subtract(together([...bores,...mouths])))
-      }
-      const marks=[],cuts=[],cache=new Map()
-      const original=detail.every((a,i)=>a.left==='MIND'&&a.right==='CANNON'&&a.leftInk===-1&&a.rightInk===-1&&
-        a.textScale===100&&a.textTurn===0&&
-        a.paw&&a.mark===null&&a.toes===sequence[i]&&a.engrave&&a.pawInk===detail[0].pawInk)
-      if(original){
-        cuts.push(letters)
-        marks.push([detail[0].pawInk,paws])
-      }else for(const [i,a] of detail.entries()){
-        if(!a.left&&!a.right&&!a.paw)continue
-        const flute=fluteSolids(mod,keep,art,a,cache)
-        if(flute.cuts)cuts.push(rotate(flute.cuts,i))
-        if(flute.ink)marks.push([a.pawInk,rotate(flute.ink,i)])
-        for(const [slot,word] of flute.inlays??[])marks.push([slot,rotate(word,i)])
-      }
-      // Both the stock masks and generated flutes use stock coordinates.
-      // Move them together, leaving the rear dots anchored at z=0.
-      if(extra){
-        cuts.forEach((s,i)=>cuts[i]=center(s))
-        marks.forEach(m=>m[1]=center(m[1]))
-      }
-      for(const slot of new Set(detail.map(a=>a.pipInk))){
-        const pips=makeDots(detail.map(a=>a.pipInk===slot?a.pips:0),keep)
-        if(pips){
-          marks.push([slot,pips])
-          // A preview needs the recess to prevent z-fighting on the face.
-          if(!exporting)cuts.push(pips)
-        }
-      }
-      if(cuts.length)base=keep(base.subtract(together(cuts)))
-      if(!exporting){
-        // Keep potentially large SVG outline data out of the mesh IDs.
-        revision++
-        fixed=[snapshot(base,0),...marks.map(([role,s])=>snapshot(s,role))].map((m,i)=>({...m,key:previewId+'/'+revision+'/'+i}))
-        cacheKey=key
-        return preview()
-      }
-      progress('Separating colors')
-      elements.push(...marks)
-      elements.sort(([a],[b])=>a-b)
-      const colors=new Map([[d.colors[0],{solids:[],roles:new Set([0])}]])
-      for(const [idx,s] of elements){
-        const color=d.colors[idx]
-        if(!colors.has(color))colors.set(color,{solids:[],roles:new Set()})
-        const group=colors.get(color)
-        group.solids.push(s)
-        group.roles.add(idx)
-      }
-      // Union same-color decorations into the base. Cut every contrasting
-      // material out of it. No two parts occupy the same volume.
-      const groups=[...colors].map(([color,{solids,roles}],i)=>({
-        color,name:[...roles].map(k=>names[k]).join(' + '),
-        solid:together(i===0?[base,...solids]:solids)
-      }))
-      progress('Validating solids')
-      const whole=together(groups.map(g=>g.solid))
-      if(groups.length>1)groups[0].solid=keep(groups[0].solid.subtract(together(groups.slice(1).map(g=>g.solid))))
-      const volume=groups.reduce((sum,g)=>sum+g.solid.volume(),0)
-      const connected=whole.decompose().map(keep)
-      if(connected.length!==1||Math.abs(whole.volume()-volume)>.002||Math.abs(whole.boundingBox().max[2]-d.lengthMm)>.001)
-        throw Error('The artwork created a detached or overlapping shape. Try a different size or offset.')
-      const parts=groups.map(({solid,color,name},i)=>{
-        if(solid.status()!=='NoError'||solid.isEmpty())throw Error('A color could not be separated. Try a simpler shape.')
-        return {...snapshot(solid,i),name,color}
+      // The first filament is the body and everything in its color. The
+      // others are cut out of it, so no two filaments share a space.
+      const solids=inks.map(list=>own(Manifold.union(list))),others=own(Manifold.union(solids.slice(1)))
+      const inked=solids.slice(1).reduce((sum,s)=>sum+s.volume(),0)
+      solids[0]=own(own(own(body.subtract(own(Manifold.union(cuts)))).add(solids[0])).subtract(others))
+      if(solids.some(s=>s.status()!=='NoError')||solids[0].decompose().map(own).length!==1||Math.abs(others.volume()-inked)>.002)
+        throw Error('This artwork doesn’t hold together on the cylinder. Try another size or position.')
+      const parts=[],volume=solids.reduce((sum,s)=>sum+s.volume(),0)
+      solids.forEach((solid,ink)=>{
+        if(solid.isEmpty())return
+        const mesh=solid.getMesh()
+        parts.push({ink,color:d.colors[ink],vertices:mesh.vertProperties,indices:mesh.triVerts})
       })
       return {parts,volume}
     }finally{
-      for(const s of allocations.reverse())s.delete()
+      for(const s of temporary)s.delete()
+      for(const [key,solid] of kept)if(!used.has(key))solid.delete()
+      kept=used
     }
   }
 }

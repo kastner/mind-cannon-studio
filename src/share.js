@@ -1,76 +1,58 @@
 import {deflateSync,inflateSync,strToU8,strFromU8} from 'fflate'
-import {initial,originalArt,validate} from './model.js'
+import {layers,validate} from './model.js'
+import art from './assets/art.json' with {type:'json'}
+import {symbols} from './symbols.js'
 
-// Shared designs can refer to unchanged paths from the bundled artwork.
-// Keep these original path names and indices stable for existing links.
-// A coordinate edit makes that path self-contained. JSON files are always
-// completely self-contained, including all inactive local artwork.
-import shapes from './assets/art.json' with {type:'json'}
-import emblems from './assets/emblems.json' with {type:'json'}
-const known=new Map(),byShape=new Map()
-const templates={...shapes,...emblems}
-for(const key of Object.keys(templates)){
-  const art=key==='vines'||key==='moonvine'?templates[key]:
-    originalArt({...initial,motif:key},templates)
-  art.forEach((path,i)=>{
-    const ref=key+':'+i,rounded=path.map(p=>p.map(n=>+n.toFixed(4)))
-    known.set(ref,rounded)
-    byShape.set(JSON.stringify(rounded),ref)
-  })
-}
-function mapPaths(d,fn){
-  if(!Number.isInteger(d?.v)||d.v<2||d.v>initial.v||!Array.isArray(d.overrides)||d.overrides.length!==5)return d
-  function apply(record){
-    const copy={...record}
-    for(const name of ['custom','frameArt','fluteArt']){
-      const paths=copy[name]
-      if(!paths)continue
-      if(!Array.isArray(paths)||paths.length>256)throw Error('Invalid vector artwork')
-      copy[name]=paths.map(fn)
-    }
+// Links name the built-in paths instead of spelling them out. Keep these
+// names and their order, or links made from edited artwork will break.
+const paths=new Map(),names=new Map()
+const groups={...art,...Object.fromEntries(Object.entries(symbols).map(([k,s])=>['symbol-'+k,[...s.base,...s.parts??s.phases]]))}
+for(const [key,loops] of Object.entries(groups))loops.forEach((path,i)=>{
+  paths.set(key+':'+i,path)
+  names.set(JSON.stringify(path),key+':'+i)
+})
+function swap(d,fn){
+  const one=o=>{
+    const copy={...o}
+    for(const name of layers)if(Array.isArray(copy[name+'Art']))copy[name+'Art']=copy[name+'Art'].slice(0,300).map(fn)
     return copy
   }
-  return {...apply(d),overrides:d.overrides.map(apply)}
+  return {...one(d),overrides:Array.isArray(d.overrides)?d.overrides.map(one):d.overrides}
 }
 
 export function encode(design){
-  design=mapPaths(design,p=>byShape.get(JSON.stringify(p))??p)
-
-  const data=deflateSync(strToU8(JSON.stringify(design)),{level:9})
-  let bytes=''
-  for(let i=0;i<data.length;i+=16384)bytes+=String.fromCharCode(...data.subarray(i,i+16384))
-  return btoa(bytes).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+  const bytes=deflateSync(strToU8(JSON.stringify(swap(design,p=>names.get(JSON.stringify(p))??p))),{level:9})
+  let text=''
+  for(const b of bytes)text+=String.fromCharCode(b)
+  return btoa(text).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
-export function decode(hash){
-  if(hash.length>1500000)throw Error('Design too large')
-  const data=Uint8Array.from(atob(hash.replaceAll('-','+').replaceAll('_','/')),v=>v.charCodeAt(0))
-  const plain=inflateSync(data,{out:new Uint8Array(2*1024*1024)})
-  const d=JSON.parse(strFromU8(plain))
-  return validate(mapPaths(d,p=>typeof p==='string'?known.get(p):p))
+export function decode(text){
+  if(text.length>1500000)throw Error('This link is too long.')
+  const bytes=Uint8Array.from(atob(text.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+  const d=JSON.parse(strFromU8(inflateSync(bytes,{out:new Uint8Array(2*1024*1024)})))
+  return validate(swap(d,p=>typeof p==='string'?paths.get(p):p))
 }
-// Send only the active geometry. Inactive local imports can be private.
-export function forSharing(d){
+// Leave out drawings that no chamber shows. They may be private.
+export function shownOnly(d){
   const shared={...d,overrides:d.overrides.map(o=>({...o}))}
-  for(const [kind,file,masks] of [['motif','custom','motifMasks'],['frame','frameArt','frameMasks'],
-    ['fluteMark','fluteArt','fluteMasks']]){
-    let inherited=d[kind]==='custom'
-    for(const o of shared.overrides){
-      if((o[kind]??d[kind])!=='custom'){delete o[file];delete o[masks]}
-      else if(!o[file])inherited=true
+  for(const name of layers){
+    let base=d[name]==='custom'
+    for(const own of shared.overrides){
+      if((own[name]??d[name])!=='custom'){delete own[name+'Art'];delete own[name+'Masks']}
+      else if(!own[name+'Art'])base=true
     }
-    if(!inherited){shared[file]=null;shared[masks]=[]}
+    if(!base)Object.assign(shared,{[name+'Art']:null,[name+'Masks']:[]})
   }
   return shared
 }
-export function sharingURL(design){
-  design=forSharing(design)
-  const base=location.protocol==='file:'?SITE_URL:new URL(location.pathname,location.origin).href
-  return base+'#design='+encode(design)
+export function link(design){
+  const page=location.protocol==='file:'?SITE_URL:location.origin+location.pathname
+  return page+'#design='+encode(shownOnly(design))
 }
 export function saveFile(content,type,filename){
   const a=document.createElement('a')
-  const object=URL.createObjectURL(new Blob([content],{type}))
-  a.href=object;a.download=filename
+  a.href=URL.createObjectURL(new Blob([content],{type}))
+  a.download=filename
   document.body.append(a);a.click();a.remove()
-  setTimeout(()=>URL.revokeObjectURL(object),60000)
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
