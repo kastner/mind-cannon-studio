@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14151a">
+<title>Mind Cannon · Cylinder Studio</title>
+<meta name="description" content="Wrap a five-chamber foam dart cylinder in your own artwork. Choose a motif, try colorways and export a 3MF.">
+<link rel="icon" href="data:,">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor"><g transform="translate(18 18)">
+    <path fill-rule="evenodd" d="M0 -17 Q4 -17 8 -13 L14 -8 Q17 -5 16 0 L13 10 Q12 15 6 15 H-6 Q-12 15 -13 10 L-16 0 Q-17 -5 -14 -8 L-8 -13 Q-4 -17 0 -17 Z M0 -3.42 L3.28 -1.07 L2 2.75 L-2 2.75 L-3.28 -1.07 Z M-4.14 -9 a4.14 4.14 0 1 0 8.28 0a4.14 4.14 0 1 0 -8.28 0 M4.44 -2.78 a4.14 4.14 0 1 0 8.28 0a4.14 4.14 0 1 0 -8.28 0 M1.16 7.28 a4.14 4.14 0 1 0 8.28 0a4.14 4.14 0 1 0 -8.28 0 M-9.44 7.28 a4.14 4.14 0 1 0 8.28 0a4.14 4.14 0 1 0 -8.28 0 M-12.72 -2.78 a4.14 4.14 0 1 0 8.28 0a4.14 4.14 0 1 0 -8.28 0"/></g></svg>
+    <span>Cylinder Studio</span>
+  </div>
+  <i class="sep"></i>
+  <button id="title" title="Rename design"><span>Mind Cannon</span><i data-i="Pencil"></i></button>
+  <div class="spacer"></div>
+  <div class="edits">
+    <button id="undo" class="icon" disabled aria-label="Undo" title="Undo (⌘/Ctrl Z)"><i data-i="Undo2"></i></button>
+    <button id="redo" class="icon" disabled aria-label="Redo" title="Redo (⌘/Ctrl ⇧ Z)"><i data-i="Redo2"></i></button>
+    <button id="versions" class="icon" aria-label="Design versions" title="Save or restore versions"><i data-i="History"></i></button>
+  </div>
+  <i class="sep second"></i>
+  <button id="share" class="outline" aria-label="Share or open design"><i data-i="Share2"></i><span>Share</span></button>
+  <button id="export" class="primary" disabled><i data-i="Download"></i><span>Export<span class="suffix"> 3MF</span></span></button>
+</header>
+<main>
+  <section id="workspace" aria-label="Design preview">
+    <div id="stage">
+      <div class="grid"></div><div class="shadow"></div>
+      <canvas id="object" tabindex="0" aria-label="3D model. Drag or use arrow keys to turn, scroll or pinch to zoom."></canvas>
+      <div id="views" class="seg nav" role="group" aria-label="View">
+        <button data-view="studio" aria-pressed="true"><i data-i="Box"></i>3D view</button>
+        <button data-view="side">Side</button>
+        <button data-view="flute">Flute</button>
+        <button data-view="rear">Rear</button>
+        <button data-view="front">Front</button>
+      </div>
+      <div class="float righttop">
+        <button class="icon" id="spin" title="Spin cylinder" aria-label="Spin cylinder" aria-pressed="false"><i data-i="Rotate3D"></i></button>
+        <button class="icon" id="expand" title="Expand preview" aria-label="Expand preview"><i data-i="Maximize"></i></button>
+      </div>
+      <div id="busy" role="status"><i data-i="LoaderCircle"></i><span>Building preview</span></div>
+      <div class="float lowerleft"><span id="colorTotal"></span><span class="intxt">·</span><span>SR410</span></div>
+      <div class="float hint"><i data-i="Mouse"></i> Drag to rotate <b>·</b> Scroll to zoom</div>
+      <div class="float zoom"><button class="icon" id="out" title="Zoom out" aria-label="Zoom out"><i data-i="Minus"></i></button><button id="resetView" class="icon" title="Reset view" aria-label="Reset view"><i data-i="Scan"></i></button><button class="icon" id="in" title="Zoom in" aria-label="Zoom in"><i data-i="Plus"></i></button></div>
+    </div>
+    <section class="palettes">
+      <div class="row"><h2>Colorways</h2><button class="link" id="shuffle" title="Generate five new palettes"><i data-i="Shuffle"></i>Shuffle</button></div>
+      <div id="swatches"></div>
+    </section>
+  </section>
+  <aside>
+    <nav class="tabs" aria-label="Edit design">
+      <button data-tab="art" aria-pressed="true"><i data-i="Shapes"></i>Artwork</button>
+      <button data-tab="flutes"><i data-i="PawPrint"></i>Flutes</button>
+      <button data-tab="colors"><i data-i="Palette"></i>Colors</button>
+      <button data-tab="fit"><i data-i="SlidersHorizontal"></i>Fit</button>
+    </nav>
+    <div id="scope">
+      <div class="row"><span id="target">Edit all chambers</span><button class="link" id="resetScope">Reset chamber</button></div>
+      <div id="chambers" role="group" aria-label="Edit chambers"></div>
+    </div>
+    <div class="pane">
+      <div id="art">
+        <section>
+          <div class="row"><h2>Motif</h2><div class="actions">
+            <button class="link" id="editMotif"><i data-i="Pencil"></i>Edit SVG</button>
+            <button class="link" id="upload" aria-label="Import motif SVG"><i data-i="Upload"></i>Import</button>
+          </div></div>
+          <input type="file" id="svg" accept=".svg,image/svg+xml" hidden>
+          <div class="motifs" id="motifs"></div>
+          <div id="customSlot" class="custom"></div>
+          <div id="bigPaw" hidden><div class="row subrow"><span>Visible toes</span><button class="link" id="bigCount">Count 1–5</button></div>
+            <div class="digitRow" id="motifToes"></div>
+          </div>
+        </section>
+        <section>
+          <div class="row"><h2>Frame</h2><div class="actions">
+            <button class="link" id="editFrame"><i data-i="Pencil"></i>Edit SVG</button>
+            <button class="link" id="uploadFrame" aria-label="Import frame SVG"><i data-i="Upload"></i>Import</button>
+          </div></div>
+          <input type="file" id="frameSvg" accept=".svg,image/svg+xml" hidden>
+          <div id="frames" class="choices"></div>
+          <div id="frameSlot" class="custom"></div>
+        </section>
+        <section id="transforms">
+          <div class="row"><h2>Transform</h2><div class="seg compact"><button data-layer="motif">Motif</button><button data-layer="frame">Frame</button></div>
+          <button id="resetArt" class="icon small" aria-label="Reset transform" title="Reset transform"><i data-i="RotateCcw"></i></button></div>
+          <div id="sliders"></div>
+          <div class="buttons">
+            <button class="outline" id="flip" aria-pressed="false"><i data-i="FlipHorizontal2"></i>Flip</button>
+            <button class="outline" id="pair" aria-pressed="false"><i data-i="Columns2"></i>Mirror pair</button>
+          </div>
+          <p class="help" id="fitNote" hidden></p>
+        </section>
+        <section id="repeat">
+          <div class="row"><h2>Repeat motif</h2><button id="all" class="link">All five</button></div>
+          <div id="panels"></div>
+          <div id="stepSlider"></div>
+          <p class="help">Add a rotation step on each 72° repeat. Select a chamber above to give it a different design.</p>
+        </section>
+        <section><button id="clear" class="outline wide"><i data-i="Eraser"></i><span>Clear artwork</span></button></section>
+      </div>
+      <div id="flutes" hidden>
+        <section>
+          <div class="row"><h2>Flute lettering</h2><input type="checkbox" role="switch" id="lettering" aria-label="Show flute lettering"></div>
+          <div id="letterOptions">
+            <div class="words">
+              <label>Left<input type="text" id="left" maxlength="8" spellcheck="false" autocomplete="off" placeholder="Blank"></label>
+              <span id="inlineMark" aria-hidden="true"></span>
+              <label>Right<input type="text" id="right" maxlength="8" spellcheck="false" autocomplete="off" placeholder="Blank"></label>
+            </div>
+            <div id="textInks" class="inkRows"></div>
+            <p class="help">Up to 8 characters per side. Use <b>#</b> for the chamber number.</p>
+            <div class="row textTools">
+              <div class="seg compact" role="group" aria-label="Text direction">
+                <button data-text-angle="0">Horizontal</button>
+                <button data-text-angle="-90">Vertical</button>
+              </div>
+              <button class="link" id="readUpright"><i data-i="RotateCcw"></i>Read upright</button>
+            </div>
+            <div id="textSliders"></div>
+            <div class="seg preset" role="group" aria-label="Rotate flute text">
+              <button data-text-mode="letters">Turn each letter</button>
+              <button data-text-mode="words">Turn whole words</button>
+            </div>
+            <p class="help" id="textHelp"></p>
+            <p class="help" id="textFit" hidden></p>
+          </div>
+        </section>
+        <section id="fluteSymbol">
+          <div class="row"><h2>Flute symbol</h2><div class="actions">
+            <button class="link" id="editFlute" aria-label="Edit flute SVG"><i data-i="Pencil"></i>Edit SVG</button>
+            <button class="link" id="uploadFlute" aria-label="Import flute SVG"><i data-i="Upload"></i>Import</button>
+          </div><input type="checkbox" role="switch" id="paw" aria-label="Show flute symbol"></div>
+          <input type="file" id="fluteSvg" accept=".svg,image/svg+xml" hidden>
+          <div id="markChoices" class="motifs" role="group" aria-label="Flute symbols"></div>
+          <div id="fluteSlot" class="custom"></div>
+          <div id="markOptions" hidden>
+            <div id="patternBox" hidden>
+              <div id="patternFlow" class="seg preset" role="group" aria-label="Flute sequence">
+                <button data-flow="-1">Forward</button><button data-flow="-2">Reverse</button><button data-flow="0">Classic</button>
+              </div>
+              <div id="stageChoices" role="group"></div>
+              <div class="row patternFoot"><p class="help" id="patternHelp"></p><button class="link" id="patternAll">All chambers</button></div>
+              <div id="patternEditor" hidden>
+                <div id="shapePicker" role="group" aria-describedby="shapeHelp"></div>
+                <div>
+                  <strong id="litCount" aria-live="polite"></strong>
+                  <p class="help" id="shapeHelp"></p>
+                  <button class="link" id="fillShapes">Light all</button>
+                </div>
+              </div>
+              <label class="row subrow" id="etchOption"><span>Engrave inactive shapes</span><input type="checkbox" role="switch" id="fluteEtch"></label>
+            </div>
+            <div id="markSliders"></div>
+            <p class="help">Fits within 6.3 × 5.3 mm between the words. Bold, simple shapes print best.</p>
+          </div>
+          <div id="pawOptions">
+            <div class="seg preset" id="toeModes" aria-label="Toe pattern">
+              <button data-toes="-1">Count 1–5</button><button data-toes="-2">5–1</button><button data-toes="31">All toes</button>
+            </div>
+            <div id="track" aria-label="Toggle individual toes"></div>
+            <p class="help" id="toeHelp"></p>
+            <label class="row subrow">Engrave inactive toes<input type="checkbox" role="switch" id="engrave"></label>
+          </div>
+        </section>
+        <section>
+          <div class="row"><h2>Rear dots</h2><button class="link" id="seeDots">Rear view</button><input type="checkbox" role="switch" id="dots" aria-label="Show rear dots"></div>
+          <div id="dotOptions">
+            <div class="seg preset" id="pipModes" aria-label="Dot pattern">
+              <button data-pips="-1">Count 1–5</button><button data-pips="-2">5–1</button><button data-pips="-3">Match toes</button>
+            </div>
+            <div class="digitRow" id="pipCount"></div>
+            <p id="matchNote" class="help" hidden>Match toes uses the saved paw pattern for other symbols.</p>
+          </div>
+        </section>
+        <section>
+          <div class="row"><h2>All five flutes</h2><button class="link" id="restoreMarks">Printed pattern</button></div>
+          <div id="strip"></div>
+        </section>
+      </div>
+      <div id="colors" hidden>
+        <section>
+          <div class="row"><h2>Filament colors</h2><button class="icon small" title="Restore original colors" id="restoreColors" aria-label="Restore original colors"><i data-i="RotateCcw"></i></button></div>
+          <div id="colorInputs"></div>
+          <p class="help">These four swatches apply to the whole design. Matching colors share one filament.</p>
+          <div id="reuse"></div>
+        </section>
+        <section>
+          <div class="row"><h2>Assign colors</h2><button class="link" id="resetInks">Reset</button></div>
+          <p class="help" id="inkTip"></p>
+          <div id="inks" class="inkRows"></div>
+        </section>
+        <section><h2>Print in two colors</h2>
+          <p class="help">Use the motif color for marks and filled lettering on all chambers. Engraved words stay engraved.</p>
+          <button id="economy" class="outline wide"><i data-i="Layers2"></i>Use two colors</button>
+        </section>
+      </div>
+      <div id="fit" hidden>
+        <section>
+          <h2>Cylinder length</h2>
+          <div class="lengths" role="group" aria-label="Cylinder length">
+            <button class="outline" data-length="62.1">62.10 mm<small>Stock swing assembly</small></button>
+            <button class="outline" data-length="73.5">73.50 mm<small>Long printed carrier</small></button>
+          </div>
+          <p class="help">Use the matching carrier for each length. They aren’t interchangeable.</p>
+        </section>
+        <section><div class="row"><h2>Chamber diameter</h2><button class="icon small" title="Reset diameter" aria-label="Reset diameter" id="resetFit"><i data-i="RotateCcw"></i></button></div>
+          <p class="help" id="fitHelp"></p>
+          <div id="bore"></div>
+          <div class="row fitLabels"><span>Smaller</span><span>Larger</span></div>
+          <div id="dimensions"></div>
+          <button id="straight" class="outline wide">Switch to straight bores</button>
+          <p class="help">Printed bores have measured about 0.10 mm smaller than modeled, sometimes more near the bed. This straight design hasn’t been printed or speed-tested.</p>
+        </section>
+        <section>
+          <h2><i data-i="LockKeyhole"></i> Fixed geometry</h2>
+          <dl><dt>O-ring center diameter</dt><dd>17.96 mm</dd><dt>Seat depth</dt><dd>1.32 mm</dd><dt>Chambers</dt><dd>5 × 72°</dd></dl>
+          <p class="help">Artwork stays on the outer panels. The hub, O-ring channels and blank front face are preserved.</p>
+          <button id="seeRear" class="outline wide"><i data-i="Scan"></i>Inspect rear face</button>
+        </section>
+      </div>
+    </div>
+  </aside>
+</main>
+<dialog id="modal"><div class="row"><h1></h1><button class="icon" id="close" title="Close" aria-label="Close"><i data-i="X"></i></button></div><div id="content"></div></dialog>
+<div id="message" hidden role="status"></div>
+<input type="file" id="json" accept=".json,application/json" hidden>
+
+<script>/*APP*/</script>
+</body></html>
