@@ -263,6 +263,30 @@ test('a drawing that is too fine keeps the last good preview',async t=>{
   await page.click('#undo')
   await ready(page)
 })
+test('filaments on hand',async t=>{
+  const page=await open(t,{width:1280,height:800})
+  const names=()=>page.locator('#filaments small').allTextContents()
+  await page.click('[data-tab=colors]')
+  assert.deepEqual(await names(),['Custom color','Custom color'])
+  await page.click('[data-roll="#3e455d"]')
+  await page.click('[data-slot="1"]')
+  await page.click('[data-roll="#a3d1d8"]')
+  assert.deepEqual((await draft(page)).colors,['#3e455d','#a3d1d8'])
+  assert.deepEqual(await names(),['Elegoo Matte Navy Blue','Elegoo Matte Ice Blue'])
+  assert.deepEqual(await page.locator('[data-roll][aria-pressed=true]').evaluateAll(l=>l.map(b=>b.dataset.roll)),['#a3d1d8'])
+  // A new filament is the one to change next. Removing it falls back to the last one.
+  await page.click('#addColor')
+  await page.click('[data-roll="#ac3637"]')
+  assert.deepEqual((await draft(page)).colors,['#3e455d','#a3d1d8','#ac3637'])
+  await page.click('[data-remove="2"]')
+  assert.equal(await page.getAttribute('[data-slot="1"]','aria-pressed'),'true')
+  // Any other color still works.
+  await page.fill('[data-hex="1"]','#123456')
+  await page.press('[data-hex="1"]','Enter')
+  assert.deepEqual(await names(),['Elegoo Matte Navy Blue','Custom color'])
+  await page.click('#undo')
+  assert.deepEqual((await draft(page)).colors,['#3e455d','#a3d1d8'])
+})
 for(const width of [390,320])test('everything is reachable on a '+width+' px phone',async t=>{
   const page=await open(t,{width,height:740})
   for(const tab of ['artwork','flutes','colors','fit']){

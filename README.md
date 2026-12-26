@@ -23,6 +23,7 @@ The print time under the preview is rough: about 2 minutes for each filament swa
 
 - **All** edits the shared design. **1–5** change one chamber, and a dot marks a chamber that differs.
 - **Artwork** is the picture on each panel and the frame around it. **Flutes** has the lettering, the symbol between the words and the dots on the back.
+- **Colors** has the filaments that were on hand on December 26, 2026, next to the usual color picker. Pick what to change (Cylinder, Color 2 and so on), then tap a roll. It is a fixed list and does not follow the inventory in `printout/filament`; to update it, edit `src/filaments.js`, which also says where each color comes from. The preview uses white light, so a part looks close to its swatch.
 - **Import SVG** takes filled shapes in one color, up to 512 KB. Turn text into paths first. **Edit shape** changes any drawing, and with All selected each path can be limited to some chambers.
 - **Share** puts the whole design in a link. Opening a link moves your own unsaved design to **Designs**.
 
@@ -31,6 +32,7 @@ The print time under the preview is rough: about 2 minutes for each filament swa
 | File | |
 |---|---|
 | `src/model.js` | the design, its limits, and where each drawing goes |
+| `src/filaments.js` | the filaments on hand and their colors |
 | `src/symbols.js`, `src/lettering.js` | flute symbols and letters |
 | `src/geometry.js` | builds one solid per filament with [Manifold](https://github.com/elalish/manifold) |
 | `src/threeMF.js` | the Bambu Studio project and its print settings |

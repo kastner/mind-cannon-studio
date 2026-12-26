@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {library,filamentOf} from '../src/filaments.js'
 import {initial,layers,choices,ranges,validate,edit,chamber,chambers,removeColor,place,template,editable,fitImport} from '../src/model.js'
 import {symbols,litMask,symbolShapes,countBits} from '../src/symbols.js'
 import {caption,cleanText} from '../src/lettering.js'
@@ -108,4 +109,11 @@ test('bad designs are turned away',()=>{
     {...initial,motifArt:[[[0,0],[1,1]]]},{...initial,motifArt:[[[0,0],[99,0],[0,9]]]},{...initial,...custom('frame',[1])},{...initial,motifShift:.5}]
   for(const d of bad)assert.throws(()=>validate(d),/not a Cylinder Studio design|too complex/,JSON.stringify(d)?.slice(0,90))
   assert.ok(layers.length===3)
+})
+test('every filament on hand has its own valid color',()=>{
+  const colors=Object.values(library).flat().map(([,,color])=>color)
+  assert.equal(new Set(colors).size,colors.length)
+  assert.equal(Object.keys(filamentOf).length,30)
+  validate({...initial,colors:colors.slice(0,4)})
+  assert.ok(colors.every(c=>/^#[\da-f]{6}$/.test(c)))
 })

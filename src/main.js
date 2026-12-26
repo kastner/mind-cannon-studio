@@ -1,5 +1,6 @@
 import {Undo2,Redo2,FolderOpen,Link2,Download,Rotate3D,LoaderCircle,Plus,Shuffle,X,Ban,Upload,Pencil,Trash2,Check,Save,Image as Picture,RotateCcw} from 'lucide'
 import {ranges,layers,choices,initial,fields,chamber,edit,removeColor,checkDrawing,fitImport,template,onChamber,editable,place,validate} from './model.js'
+import {library,filamentOf} from './filaments.js'
 import {symbols,symbolShapes,countBits} from './symbols.js'
 import {cleanText,caption} from './lettering.js'
 import {decode,link,saveFile} from './share.js'
@@ -367,7 +368,16 @@ $('#shuffle').onclick=()=>{
   ideas=Array.from({length:6},()=>rest.splice(Math.floor(Math.random()*rest.length),1)[0])
   renderColors()
 }
-$('#addColor').onclick=()=>update({...design,colors:[...design.colors,[white,'#8a8f9c','#2795f4','#e8b04a'].find(c=>!design.colors.includes(c))]})
+// The filament that a tap in the library changes.
+let slotIndex=0
+const slotName=i=>i?'Color '+(i+1):'Cylinder'
+$('#library').innerHTML=Object.entries(library).map(([material,rolls])=>'<h3>'+material+'</h3><div class="tiles">'+
+  rolls.map(([name,maker,color])=>'<button data-roll="'+color+'"><i style="background:'+color+'"></i><b>'+name+'</b><small>'+maker+'</small></button>').join('')+'</div>').join('')
+all('[data-roll]').forEach(el=>el.onclick=()=>setColor(slotIndex,el.dataset.roll))
+$('#addColor').onclick=()=>{
+  slotIndex=design.colors.length
+  update({...design,colors:[...design.colors,[white,'#8a8f9c','#2795f4','#e8b04a'].find(c=>!design.colors.includes(c))]})
+}
 function setColor(i,value,live){
   update({...design,colors:design.colors.map((c,j)=>i===j?value:c)},live)
 }
@@ -375,8 +385,8 @@ function renderColors(){
   const {colors}=design,a=shownChamber()
   const art=[template(a,'motif'),template(a,'symbol'),template(initial,'motif')].find(loops=>loops.length)
   const size=Math.max(...art.flat(2).map(Math.abs))*1.25
-  fill($('#filaments'),colors.map((_,i)=>'<div class="row"><label><input type="color" data-color="'+i+'">'+(i?'Color '+(i+1):'Cylinder')+'</label>'+
-    '<input type="text" data-hex="'+i+'" maxlength="7" spellcheck="false" aria-label="'+(i?'Color '+(i+1):'Cylinder')+' hex code">'+
+  fill($('#filaments'),colors.map((_,i)=>'<div class="row"><label><input type="color" data-color="'+i+'"><span>'+slotName(i)+'<small></small></span></label>'+
+    '<input type="text" data-hex="'+i+'" maxlength="7" spellcheck="false" aria-label="'+slotName(i)+' hex code">'+
     (i?'<button class="icon" data-remove="'+i+'" aria-label="Remove color '+(i+1)+'">'+icon('X')+'</button>':'<span class="icon"></span>')+'</div>').join(''))
   all('[data-color]').forEach(el=>{
     el.oninput=()=>setColor(+el.dataset.color,el.value,true)
@@ -390,7 +400,16 @@ function renderColors(){
   all('[data-remove]').forEach(el=>el.onclick=()=>update(removeColor(design,+el.dataset.remove)))
   all('[data-color]').forEach((el,i)=>el.value=colors[i])
   all('[data-hex]').forEach((el,i)=>el.value=colors[i])
+  all('#filaments small').forEach((el,i)=>el.textContent=filamentOf[colors[i]]??'Custom color')
   $('#addColor').disabled=colors.length===4
+  slotIndex=Math.min(slotIndex,colors.length-1)
+  fill($('#slots'),colors.map((_,i)=>'<button data-slot="'+i+'"><i></i>'+slotName(i)+'</button>').join(''))
+  all('[data-slot]').forEach((el,i)=>{
+    press(el,i===slotIndex)
+    el.firstChild.style.background=colors[i]
+    el.onclick=()=>{slotIndex=i;renderColors()}
+  })
+  all('[data-roll]').forEach(el=>press(el,el.dataset.roll===colors[slotIndex]))
   fill($('#colorways'),ideas.map(([name,c],i)=>'<button data-idea="'+i+'"><span style="background:'+c[0]+';color:'+c[Math.min(1,colors.length-1)]+'">'+
     picture(art,size)+'</span>'+name+'</button>').join(''))
   all('[data-idea]').forEach((el,i)=>{

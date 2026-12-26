@@ -40,16 +40,18 @@ void main(){
   float edge=pow(1.-max(0.,dot(n,v)),3.);
   float sheen=pow(max(0.,dot(n,normalize(v+l))),28.);
   float rim=pow(max(0.,dot(n,normalize(vec3(.3,.93,-.12)))),22.);
-  vec3 light=vec3(.39,.40,.48)+key*vec3(.91,.90,.97)+bounce*vec3(.66,.66,.75);
+  // White light that adds up to about 1 on the visible sides, so a filament
+  // looks like its swatch instead of brighter or tinted.
+  float light=.58+.52*key+.28*bounce;
   vec3 c=pigment*light;
   float right=pow(max(0.,dot(n,normalize(vec3(.96,.5,.25)))),12.);
   float left=pow(max(0.,dot(n,normalize(vec3(-.94,.15,.19)))),7.);
   float soft=pow(max(0.,dot(n,normalize(vec3(.8,.17,.79)))),22.);
-  c+=vec3(.046,.05,.069)*right+vec3(.09,.081,.15)*left+vec3(.027,.031,.046)*soft;
-  vec3 shine=vec3(1.,.98,1.)*(.14*sheen+.19*rim)+vec3(.53,.62,1.)*(.12*edge+.042*pow(bounce,9.));
+  c+=.035*right+.05*left+.02*soft;
+  float shine=.12*sheen+.13*rim+.07*edge+.02*pow(bounce,9.);
   c=(c+shine*(.62+.38*body))*occ;
   float faceRim=1.-smoothstep(0.,.46,min(P.z,bodyLength-P.z));
-  if(body>.5 && faceRim>.0)c+=vec3(.04,.039,.056)*edge*faceRim;
+  if(body>.5 && faceRim>.0)c+=.04*edge*faceRim;
   if(body>.5 && r>24. && abs(n.y)<.98)c*=1.+.019*sin(P.z*31.416);
   float noise=grain(gl_FragCoord.xy)-.5;
   c+=noise*(.004+.085*c);

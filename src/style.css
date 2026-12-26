@@ -72,6 +72,17 @@ nav [aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
 #colorways button{height:96px;overflow:hidden}
 #colorways span{display:grid;place-items:center;width:100%;height:66px}
 #colorways svg{height:52px}
+#slots button{flex:1;gap:7px;font-size:.84rem}
+#slots i{width:14px;height:14px;border:1px solid #888a9e90;border-radius:50%}
+#library{display:grid;gap:9px}
+#library h3{font-size:.83rem;font-weight:550;color:var(--muted)}
+#library .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+#library .tiles+h3{margin-top:7px}
+#library button{height:86px;gap:1px;overflow:hidden;justify-content:flex-start}
+#library i{width:100%;height:42px;margin-bottom:4px;border-bottom:1px solid #35363f}
+#library b{font-weight:600;line-height:1.25}
+#library small{color:var(--muted);font-size:.74rem;font-weight:400}
+#library [aria-pressed=true]{outline:1px solid var(--accent)}
 
 .inks{display:flex;align-items:center;gap:9px;font-size:.88rem}
 .inks span{flex:1;color:var(--muted)}
@@ -114,6 +125,8 @@ details .row{min-height:40px;font-size:.88rem;cursor:pointer}
 
 #filaments{display:grid;gap:9px}
 #filaments label{flex:1;display:flex;align-items:center;gap:12px;font-size:.92rem;cursor:pointer}
+#filaments label span{min-width:0}
+#filaments small{display:block;font-size:.77rem;line-height:1.3;color:var(--muted)}
 #filaments [type=text]{width:96px;font-size:.88rem}
 [type=color]{width:38px;height:36px;padding:0;border:0;background:none;cursor:pointer}
 ::-webkit-color-swatch-wrapper{padding:0}
