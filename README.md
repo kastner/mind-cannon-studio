@@ -2,7 +2,7 @@
 
 Design an SR410 foam dart cylinder and download it as a Bambu Studio project.
 
-**[Open the app](https://mind-cannon-studio.meshedhen2.chatgpt.site/)**, or open [dist/index.html](dist/index.html). It is one file, needs no connection, and keeps your work in your browser.
+**[Open the app](https://kastner.github.io/mind-cannon-studio/)**, or open [dist/index.html](dist/index.html). It is one file, needs no connection, and keeps your work in your browser.
 
 ## The cylinder
 
@@ -23,7 +23,7 @@ The print time under the preview is rough: about 2 minutes for each filament swa
 
 - **All** edits the shared design. **1–5** change one chamber, and a dot marks a chamber that differs.
 - **Artwork** is the picture on each panel and the frame around it. **Flutes** has the lettering, the symbol between the words and the dots on the back.
-- **Colors** has the filaments that were on hand on December 26, 2026, next to the usual color picker. Pick what to change (Cylinder, Color 2 and so on), then tap a roll. It is a fixed list and does not follow the inventory in `printout/filament`; to update it, edit `src/filaments.js`, which also says where each color comes from. The preview uses white light, so a part looks close to its swatch.
+- **Colors** has the filaments that were on hand on December 26, 2026, next to the usual color picker. Pick what to change (Cylinder, Color 2 and so on), then tap a roll. It is a fixed list; to update it, edit `src/filaments.js`, which also says where each color comes from. The preview uses white light, so a part looks close to its swatch.
 - **Import SVG** takes filled shapes in one color, up to 512 KB. Turn text into paths first. **Edit shape** changes any drawing, and with All selected each path can be limited to some chambers.
 - **Share** puts the whole design in a link. Opening a link moves your own unsaved design to **Designs**.
 
@@ -40,6 +40,6 @@ The print time under the preview is rough: about 2 minutes for each filament swa
 | `src/share.js`, `src/importSVG.js`, `src/pathEditor.js` | links, SVG import and the shape editor |
 | `src/main.js` | the page |
 
-`npm ci`, `npm run build` and `npm test`, with Node 22 or newer. The page tests need an installed Chromium.
+`npm ci`, `npm run build` and `npm test`, with Node 22 or newer. The page tests need an installed Chromium. Pushing to `main` publishes `dist` to GitHub Pages, so build first. The same page is also at https://mind-cannon-studio.meshedhen2.chatgpt.site/, which is updated separately.
 
-`src/assets/core.bin` is the 62.1 mm body with solid chambers: a vertex count and a triangle count (32-bit), then the vertices (32-bit floats, mm) and the triangles. The first commit holds the older app with stepped bores and O-ring grooves, which made this body and the cylinders in the folders next to this one.
+`src/assets/core.bin` is the 62.1 mm body with solid chambers: a vertex count and a triangle count (32-bit), then the vertices (32-bit floats, mm) and the triangles. The first commit holds the older app with stepped bores and O-ring grooves, which made this body.
