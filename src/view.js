@@ -47,11 +47,12 @@ void main(){
   float right=pow(max(0.,dot(n,normalize(vec3(.96,.5,.25)))),12.);
   float left=pow(max(0.,dot(n,normalize(vec3(-.94,.15,.19)))),7.);
   float soft=pow(max(0.,dot(n,normalize(vec3(.8,.17,.79)))),22.);
-  c+=.035*right+.05*left+.02*soft;
-  float shine=.12*sheen+.13*rim+.07*edge+.02*pow(bounce,9.);
+  // Keep the shine narrow. Spread wide, it turns black filament grey.
+  c+=.012*right+.012*left+.006*soft;
+  float shine=.08*sheen+.07*rim+.03*edge+.006*pow(bounce,9.);
   c=(c+shine*(.62+.38*body))*occ;
   float faceRim=1.-smoothstep(0.,.46,min(P.z,bodyLength-P.z));
-  if(body>.5 && faceRim>.0)c+=.04*edge*faceRim;
+  if(body>.5 && faceRim>.0)c+=.03*edge*faceRim;
   if(body>.5 && r>24. && abs(n.y)<.98)c*=1.+.019*sin(P.z*31.416);
   float noise=grain(gl_FragCoord.xy)-.5;
   c+=noise*(.004+.085*c);
