@@ -1,6 +1,7 @@
 // The design: a flat list of settings, plus the ones that differ on a chamber.
 import art from './assets/art.json' with {type:'json'}
 import {symbols,symbolShapes,litMask,countBits,fullSymbol} from './symbols.js'
+import {families,versions,familyOf} from './versions.js'
 import {cleanText} from './lettering.js'
 import {area} from './drawing.js'
 
@@ -86,7 +87,7 @@ export function fitImport(loops,name){
 // A drawing as it is stored, before size, rotation and position.
 export function template(d,name){
   const kind=d[name]
-  return kind==='none'?[]:kind==='custom'?d[name+'Art']:name==='symbol'?fullSymbol(kind):art[kind]
+  return kind==='none'?[]:kind==='custom'?d[name+'Art']:name==='symbol'?fullSymbol(kind):versions[kind]??art[kind]
 }
 export function onChamber(loops,masks,index){
   const shown=masks.length?loops.filter((_,i)=>masks[i]&1<<index):loops
@@ -103,7 +104,8 @@ export function place(a,name){
     if(flip)x=-x
     return [c*x+s*y,c*y-s*x]
   }))
-  const full=turned(whole),pair=get('Pair'),shift=pair?-pairs[name][1]:get('Shift')??0
+  // All versions of a motif get the same scale.
+  const full=turned(name==='motif'&&versions[a.motif]?families[familyOf(a.motif)].drawings.flat():whole),pair=get('Pair'),shift=pair?-pairs[name][1]:get('Shift')??0
   const [w,h]=boxes[name],wanted=get('Scale')/100
   const k=Math.min(wanted,(pair?pairs[name][0]:w-Math.abs(shift))/reach(full,0),h/reach(full,1))
   const put=loops=>{
@@ -118,12 +120,18 @@ export function place(a,name){
 // The paths to edit for all chambers at once, and the chambers each is on.
 export function editable(d,name){
   if(d[name]==='custom')return {loops:d[name+'Art'],masks:d[name+'Masks']}
-  if(name!=='symbol'||d.symbol==='none')return {loops:template(d,name),masks:[]}
+  const kinds=d.overrides.map(own=>own.motif??d.motif)
+  // Chambers with versions of one motif are edited together, like lit parts.
+  const mixed=name==='motif'&&new Set(kinds).size>1&&new Set(kinds.map(familyOf)).size===1&&Object.hasOwn(families,familyOf(kinds[0]))
+  if(!mixed&&(name!=='symbol'||d.symbol==='none'))return {loops:template(d,name),masks:[]}
   const found=new Map()
   d.overrides.forEach(({lit=d.lit},i)=>{
-    for(const loop of symbolShapes(d.symbol,litMask(d.symbol,lit,i)).on)found.set(loop,(found.get(loop)??0)|1<<i)
+    for(const loop of mixed?template({motif:kinds[i]},name):symbolShapes(d.symbol,litMask(d.symbol,lit,i)).on){
+      const key=JSON.stringify(loop)
+      found.set(key,(found.get(key)??0)|1<<i)
+    }
   })
-  return {loops:[...found.keys()],masks:[...found.values()]}
+  return {loops:[...found.keys()].map(k=>JSON.parse(k)),masks:[...found.values()]}
 }
 
 const ok=test=>{if(!test)throw Error('This is not a Cylinder Studio design.')}
@@ -131,7 +139,7 @@ const between=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
 function checkFields(d){
   for(const name of layers){
     const kind=d[name],loops=d[name+'Art'],masks=d[name+'Masks']
-    ok(typeof kind==='string'&&(kind==='none'||(kind==='custom'?loops:Object.hasOwn(choices[name],kind))))
+    ok(typeof kind==='string'&&(kind==='none'||(kind==='custom'?loops:Object.hasOwn(choices[name],kind)||name==='motif'&&Object.hasOwn(versions,kind))))
     if(loops!==null){
       ok(Array.isArray(loops)&&loops.every(l=>Array.isArray(l)&&l.every(p=>Array.isArray(p)&&p.length===2)))
       checkDrawing(loops)

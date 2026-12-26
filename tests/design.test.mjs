@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {library,filamentOf} from '../src/filaments.js'
 import {initial,layers,choices,ranges,validate,edit,chamber,chambers,removeColor,place,template,editable,fitImport} from '../src/model.js'
 import {symbols,litMask,symbolShapes,countBits} from '../src/symbols.js'
+import {families,versions,familyOf} from '../src/versions.js'
 import {caption,cleanText} from '../src/lettering.js'
 import {encode,decode,shownOnly} from '../src/share.js'
 
@@ -44,7 +45,7 @@ test('automatic dots follow the lit parts, or the chamber number without them',(
   assert.equal(chamber(edit(initial,-1,{dots:0}),3).dots,0)
 })
 test('drawings stay in their space at any setting',()=>{
-  for(const [name,w,h] of [['motif',27.8,11.65],['frame',27.85,11.811],['symbol',3.15,2.65]])for(const kind of [...Object.keys(choices[name]),'custom'])
+  for(const [name,w,h] of [['motif',27.8,11.65],['frame',27.85,11.811],['symbol',3.15,2.65]])for(const kind of [...Object.keys(choices[name]),...name==='motif'?Object.keys(versions):[],'custom'])
     for(const Turn of [0,-90,35])for(const more of name==='symbol'?[{}]:[{},{Shift:19},{Pair:true}]){
       const patch=Object.fromEntries(Object.entries({'':kind,Scale:ranges[name+'Scale'][1],Turn,Flip:true,...more}).map(([k,v])=>[name+k,v]))
       const d=validate(edit({...initial,...custom(name)},-1,patch)),{on,limit}=place(chamber(d,4),name),[x,y]=size(on)
@@ -57,6 +58,26 @@ test('hiding a path on one chamber does not move the others',()=>{
   const [full,part]=[0,3].map(i=>place(chamber(d,i),'motif').on)
   assert.equal(full.length,2)
   assert.deepEqual(part,full.slice(0,1))
+})
+test('every chamber can have its own version of a motif, all at one scale',()=>{
+  assert.equal(Object.keys(versions).length,25)
+  assert.deepEqual([familyOf('moon-3'),familyOf('moon'),familyOf('custom')],['moon','moon','custom'])
+  for(const [family,{names,drawings}] of Object.entries(families)){
+    assert.deepEqual([names.length,drawings.length,new Set(drawings.map(d=>JSON.stringify(d))).size],[5,5,5])
+    for(const size of [20,67,160]){
+      const d=validate([0,1,2,3,4].reduce((d,i)=>edit(d,i,{motif:family+'-'+(i+1)}),edit(initial,-1,{motif:family,motifScale:size})))
+      assert.deepEqual(decode(encode(d)),d)
+      const drawn=chambers(d).map(a=>place(a,'motif'))
+      assert.equal(new Set(drawn.map(p=>p.limit)).size,1)
+      // Edited together, each chamber still shows the same drawing.
+      const {loops,masks}=editable(d,'motif'),custom=validate(edit(d,-1,{motif:'custom',motifArt:loops,motifMasks:masks}))
+      const sorted=on=>on.map(l=>JSON.stringify(l)).sort()
+      chambers(custom).forEach((a,i)=>assert.deepEqual(sorted(place(a,'motif').on),sorted(drawn[i].on)))
+      assert.ok(encode(custom).length<1200)
+    }
+  }
+  assert.throws(()=>validate({...initial,motif:'moon-6'}))
+  assert.throws(()=>validate({...initial,frame:'moon-1'}))
 })
 test('editing a counting symbol keeps which chamber has which part',()=>{
   const {loops,masks}=editable(edit(initial,4,{lit:0b00011}),'symbol')

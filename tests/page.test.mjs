@@ -287,6 +287,40 @@ test('filaments on hand',async t=>{
   await page.click('#undo')
   assert.deepEqual((await draft(page)).colors,['#1f2a45','#a3d1d8'])
 })
+test('a different version of the artwork on each chamber',async t=>{
+  const page=await open(t,{width:390,height:844}),motifs=async()=>{const d=await draft(page);return d.overrides.map(o=>o.motif??d.motif)}
+  const slot=n=>'#versions [data-scope="'+(n-1)+'"]',version=k=>'#versions [data-value='+k+']'
+  assert.equal(await page.isVisible(version('bear')),false)
+  await page.tap('.tiles [data-value=moon]')
+  await page.waitForFunction(()=>document.querySelector('#versions').getBoundingClientRect().bottom<=innerHeight+1)
+  await page.tap('[data-fill="1"]')
+  const phases=[1,2,3,4,5].map(n=>'moon-'+n)
+  assert.deepEqual(await motifs(),phases)
+  assert.equal(await page.getAttribute('[data-fill="1"]','aria-pressed'),'true')
+  // Tapping Moon again keeps the phases.
+  await page.tap('.tiles [data-value=moon]')
+  assert.deepEqual(await motifs(),phases)
+  // One chamber gets another phase, and another one a paw. Nothing jumps under the finger.
+  const top=await page.evaluate(()=>document.querySelector('#versions').getBoundingClientRect().top)
+  await page.tap(slot(2))
+  assert.ok(Math.abs(await page.evaluate(()=>document.querySelector('#versions').getBoundingClientRect().top)-top)<2)
+  assert.equal(await page.textContent('#versions > .help'),'Chamber 2: First quarter')
+  await page.tap(version('moon-5'))
+  await page.tap(slot(4))
+  await page.tap('.tiles [data-value=paw]')
+  await page.tap(version('paw-3'))
+  assert.deepEqual(await motifs(),['moon-1','moon-5','moon-3','paw-3','moon-5'])
+  assert.equal(await page.getAttribute('.tiles [data-value=paw]','aria-pressed'),'true')
+  await page.tap('[data-fill="-1"]')
+  assert.deepEqual(await motifs(),[5,4,3,2,1].map(n=>'paw-'+n))
+  await page.tap('#undo')
+  assert.deepEqual(await motifs(),['moon-1','moon-5','moon-3','paw-3','moon-5'])
+  // With All selected, a version goes on every chamber.
+  await page.tap('.tiles [data-value=moon]')
+  await page.tap(version('moon-3'))
+  assert.deepEqual(await motifs(),Array(5).fill('moon-3'))
+  await ready(page)
+})
 for(const width of [390,320])test('everything is reachable on a '+width+' px phone',async t=>{
   const page=await open(t,{width,height:740})
   for(const tab of ['artwork','flutes','colors','fit']){

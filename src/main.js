@@ -1,7 +1,8 @@
 import {Undo2,Redo2,FolderOpen,Link2,Download,Rotate3D,LoaderCircle,Plus,Shuffle,X,Ban,Upload,Pencil,Trash2,Check,Save,Image as Picture,RotateCcw} from 'lucide'
-import {ranges,layers,choices,initial,fields,chamber,edit,removeColor,checkDrawing,fitImport,template,onChamber,editable,place,validate} from './model.js'
+import {ranges,layers,choices,initial,fields,chamber,chambers,edit,removeColor,checkDrawing,fitImport,template,onChamber,editable,place,validate} from './model.js'
 import {library,filamentOf} from './filaments.js'
 import {symbols,symbolShapes,countBits} from './symbols.js'
+import {families,familyOf} from './versions.js'
 import {cleanText,caption} from './lettering.js'
 import {decode,link,saveFile} from './share.js'
 import {importSVG} from './importSVG.js'
@@ -35,8 +36,11 @@ for(const section of all('[data-layer]')){
   section.innerHTML='<div class="row"><h2>'+title+'</h2><div class="row"><button class="link" data-edit="'+name+'">'+icon('Pencil')+'Edit shape</button>'+
     '<button class="link" data-import="'+name+'">'+icon('Upload')+'Import SVG</button></div></div>'+
     '<div class="tiles '+name+'">'+Object.entries(choices[name]).map(([key,label])=>
-      '<button data-key="'+name+'" data-value="'+key+'">'+(name==='frame'?picture(template({frame:key},name),28,12):name==='motif'?picture(template({motif:key},name),9.3):picture(symbolShapes(key,key==='moon'?1:31).on,2.8))+label+'</button>').join('')+
+      '<button data-key="'+name+'" data-value="'+key+'"'+(name==='motif'&&families[key]?' class="many"':'')+'>'+(name==='frame'?picture(template({frame:key},name),28,12):name==='motif'?picture(template({motif:key},name),9.3):picture(symbolShapes(key,key==='moon'?1:31).on,2.8))+label+'</button>').join('')+
     '<button data-key="'+name+'" data-value="custom" hidden><i></i>Yours</button><button data-key="'+name+'" data-value="none">'+icon('Ban')+'None</button></div>'+
+    (name==='motif'?'<div id="versions"><div class="five" role="group" aria-label="Artwork on each chamber"></div>'+
+      '<div class="six" role="group" aria-label="Versions"></div><p class="help"></p>'+
+      '<div class="row"><span class="help">One on each chamber</span><div class="seg" role="group" aria-label="One on each chamber"><button data-fill="1">1 to 5</button><button data-fill="-1">5 to 1</button></div></div></div>':'')+
     '<div data-while="'+name+'">'+(name==='symbol'?'<div id="counting" class="seg wide" role="group" aria-label="Lit parts">'+
       [['-1','1 to 5'],['-2','5 to 1'],['31','All lit']].map(([v,label])=>'<button data-key="lit" data-value="'+v+'">'+label+'</button>').join('')+
       '</div><div id="parts"></div><p class="help" id="partsHelp"></p>':'')+
@@ -208,8 +212,14 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-value]')
   if(!b)return
   const {key,value}=b.dataset
+  if(b.matches('.tiles.motif button')){
+    // Tapping a motif that is already in use keeps the versions that were picked.
+    const used=scope<0?chambers(design):[shownChamber()]
+    if(families[value]&&used.every(a=>familyOf(a.motif)===value)){showVersions();return reveal(b)}
+  }
   change({[key]:isNaN(value)?value:+value})
   reveal(b)
+  if(b.matches('.many'))showVersions()
 })
 function input(el,live){
   const {key}=el.dataset
@@ -265,6 +275,46 @@ all('[data-tab]').forEach(b=>b.onclick=()=>{
   if(partsOf[tab])show(tab==='flutes'?'flute':'side')
 })
 
+// The artwork on each chamber, and the versions of the motif in use.
+function renderVersions(){
+  const [slots,row,help,fills]=$('#versions').children,every=chambers(design)
+  const kinds=scope<0?every.map(a=>a.motif):[every[scope].motif],family=familyOf(kinds[0]),{names}=families[family]??{}
+  const several=names&&kinds.every(k=>familyOf(k)===family)
+  fill(slots,every.map((a,i)=>{
+    const loops=a.motif==='custom'?onChamber(a.motifArt,a.motifMasks,i):template(a,'motif')
+    return '<button data-scope="'+i+'" aria-label="Artwork on chamber '+(i+1)+'">'+(!loops.length?icon('Ban'):a.motif==='custom'?thumbnail(loops):picture(loops,9.6))+(i+1)+'</button>'
+  }).join(''))
+  all('button',slots).forEach((b,i)=>{
+    press(b,i===scope)
+    b.onclick=()=>steady(b,()=>select(i))
+  })
+  row.hidden=fills.hidden=!several
+  if(several)fill(row,['Classic',...names].map((label,i)=>{
+    const kind=i?family+'-'+i:family
+    return '<button data-key="motif" data-value="'+kind+'" aria-label="'+label+'" title="'+label+'">'+picture(template({motif:kind},'motif'),9.6)+'</button>'
+  }).join(''))
+  all('button',row).forEach(b=>press(b,kinds.every(k=>k===b.dataset.value)))
+  help.textContent=scope<0?several?'Pick a chamber, then its version.':'Pick a chamber to give it its own artwork.':
+    'Chamber '+(scope+1)+': '+(several?kinds[0]===family?'Classic':names[kinds[0].slice(-1)-1]:'pick its artwork above.')
+  all('button',fills).forEach(b=>{
+    const order=[1,2,3,4,5].map(n=>family+'-'+(b.dataset.fill>0?n:6-n))
+    press(b,same(order,every.map(a=>a.motif)))
+    b.onclick=()=>{
+      scope=-1
+      steady(b,()=>update(order.reduce((d,motif,i)=>edit(d,i,{motif}),edit(design,-1,{motif:family}))))
+      reveal(b)
+    }
+  })
+}
+// The reset button above comes and goes. Keep what was tapped where it was.
+function steady(el,act){
+  const top=()=>el.getBoundingClientRect().top,before=top()
+  act()
+  scrollBy(0,top()-before)
+  $('.pane').scrollBy(0,top()-before)
+}
+const showVersions=()=>$('#versions').scrollIntoView({block:'nearest',behavior:'smooth'})
+
 // Lit parts: a small picture of each chamber, or the parts of one symbol.
 function renderParts(){
   const a=shownChamber(),symbol=symbols[a.symbol],box=$('#parts')
@@ -284,7 +334,7 @@ function renderParts(){
       return scope<0?'<button data-scope="'+(n-1)+'" aria-label="Edit chamber '+n+'">'+(symbols[c.symbol]?draw(c.lit,c.symbol):own.length?thumbnail(own):icon('Ban'))+n+'</button>':
         '<button data-key="lit" data-value="'+mask+'" aria-label="'+symbol.names[n-1]+'" title="'+symbol.names[n-1]+'">'+draw(mask)+'</button>'
     }).join(''))
-    all('[data-scope]',box).forEach(b=>b.onclick=()=>select(+b.dataset.scope))
+    all('[data-scope]',box).forEach(b=>b.onclick=()=>steady(box,()=>select(+b.dataset.scope)))
     all('[data-value]',box).forEach((b,i)=>press(b,countBits(a.lit)===i+1))
   }else{
     box.className='picker'
@@ -470,9 +520,10 @@ function refresh(){
   renderInks()
   renderColors()
   renderParts()
+  renderVersions()
   for(const el of all('[data-key]')){
     const {key,value}=el.dataset
-    if(value!==undefined){if(!el.closest('#parts'))press(el,String(d[key])===value)}
+    if(value!==undefined){if(!el.closest('#parts,#versions'))press(el,(key==='motif'?familyOf(d.motif):String(d[key]))===value)}
     else if(el.type==='checkbox')el.checked=d[key]
     else if(el!==document.activeElement||el.type==='range')el.value=key==='boreMm'&&el.type==='number'?d[key].toFixed(2):d[key]
     if(el.type==='range')el.style.setProperty('--at',(d[key]-el.min)/(el.max-el.min)*100+'%')

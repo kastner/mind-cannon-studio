@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {unzipSync,strFromU8} from 'fflate'
 import {mod,build} from '../tools/engine.mjs'
 import {initial,edit,choices,LENGTHS} from '../src/model.js'
+import {families} from '../src/versions.js'
 import {write3MF,printHours} from '../src/threeMF.js'
 
 const {Manifold,Mesh}=mod
@@ -74,6 +75,15 @@ test('a motif may cover its frame, and built-in shapes work at every size',()=>{
   assert.equal(build(edit(initial,-1,{motif:'flower',motifScale:100,frame:'vines',frameScale:20})).parts.length,2)
   for(const [name,...sizes] of [['motif',20,160],['frame',20,160],['symbol',40,100]])for(const kind of Object.keys(choices[name]))for(const size of sizes)
     build(edit(plain,-1,{[name]:kind,[name+'Scale']:size,lit:1}))
+})
+test('versions of a motif print at every size',()=>{
+  for(const family of Object.keys(families))for(const size of [20,67,160])
+    build([0,1,2,3,4].reduce((d,i)=>edit(d,i,{motif:family+'-'+(i+1)}),edit(plain,-1,{motifScale:size})))
+  // The lit side of the moon grows and shrinks again.
+  const [a,b,c,d,e]=families.moon.drawings.map((_,i)=>solids(edit(plain,-1,{motif:'moon-'+(i+1),motifScale:100}))[1].volume())
+  assert.ok(a<b&&b<c)
+  near(a,e,.5)
+  near(b,d,.5)
 })
 test('a drawing with nothing to print is reported and the next build works',()=>{
   const hair=[[[0,0],[9,9],[9,9.01]]]
