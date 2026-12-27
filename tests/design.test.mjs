@@ -1,16 +1,19 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {library,filamentOf} from '../src/filaments.js'
-import {initial,layers,choices,ranges,validate,edit,chamber,chambers,removeColor,place,template,editable,fitImport} from '../src/model.js'
+import {initial,layers,choices,ranges,validate,edit,chamber,chambers,removeColor,place,template,editable,fitImport,checkDrawing,useEmoji,spellOut} from '../src/model.js'
 import {symbols,litMask,symbolShapes,countBits} from '../src/symbols.js'
 import {families,versions,familyOf} from '../src/versions.js'
-import {caption,cleanText} from '../src/lettering.js'
+import {caption,cleanText,smallEmoji,missingEmoji} from '../src/lettering.js'
+import {drawEmoji,emojiIn,emojiName,searchEmoji} from '../src/emoji.js'
+import {area} from '../src/drawing.js'
 import {encode,decode,shownOnly} from '../src/share.js'
 
 const triangle=[[[0,0],[2,0],[0,2]]]
 const custom=(name,masks=[])=>({[name]:'custom',[name+'Art']:[...triangle,[[-2,-2],[-1,-2],[-2,-1]]],[name+'Masks']:masks})
 const size=loops=>[0,1].map(axis=>Math.max(...loops.flat().map(p=>Math.abs(p[axis]))))
 
+useEmoji(drawEmoji)
 test('the starting design is the cylinder that was printed and fired',()=>{
   assert.deepEqual(validate(initial),initial)
   assert.equal(initial.lengthMm,73.5)
@@ -103,6 +106,38 @@ test('lettering fits the flute in every direction and warns about thin strokes',
   assert.equal(cleanText('É♥“x” 1234567'),'E♥x 1234')
   assert.equal(cleanText('Mind'),'Mind')
   assert.equal(cleanText('abcdefgh')+cleanText('ijklmnop')+cleanText('qrstuvwx')+cleanText('yz'),'abcdefghijklmnopqrstuvwxyz')
+})
+test('any emoji can be a motif',()=>{
+  const all=searchEmoji('face',9999).concat('💀','👩‍🚀','🏴‍☠','⚔','🇺🇸','1⃣')
+  assert.ok(all.length>100)
+  for(const e of all){
+    const loops=checkDrawing(drawEmoji(e)),[x,y]=size(loops)
+    assert.ok(loops.reduce((s,l)=>s+area(l),0)>5&&Math.abs(Math.max(x,y)-9)<.1,e)
+  }
+  assert.deepEqual([emojiIn('ok 👍🏽!'),emojiIn('❤️'),emojiIn('cat 5'),emojiName('💀')],['👍','❤',null,'skull'])
+  assert.equal(searchEmoji('cat',3).length,3)
+  assert.deepEqual(searchEmoji('c',3),[])
+  const d=validate(edit(edit(initial,-1,{motif:'🐙'}),2,{motif:'⚔'}))
+  assert.deepEqual(decode(encode(d)),d)
+  assert.throws(()=>validate({...initial,frame:'🐙'}))
+  assert.throws(()=>validate({...initial,motif:'octopus'}))
+  // The 3D engine gets the same shapes as plain drawings.
+  const spelled=validate(spellOut(edit(d,4,custom('motif'))))
+  assert.ok(chambers(spelled).every(a=>a.motif==='custom'))
+  for(const i of [0,2])assert.deepEqual(place(chamber(spelled,i),'motif').on,place(chamber(d,i),'motif').on)
+  assert.deepEqual(spellOut(initial).motif,'bear')
+})
+test('bold emoji fit in with the letters',()=>{
+  assert.equal(smallEmoji.length,32)
+  assert.equal(cleanText('💀Hi ❤️☠️🦖'),'💀Hi ♥💀')
+  assert.equal(cleanText('💀'.repeat(9)),'💀'.repeat(8))
+  assert.deepEqual([missingEmoji('💀Hi❤️'),missingEmoji('Hi 🦖')],[undefined,'🦖'])
+  for(const e of smallEmoji){
+    assert.equal(cleanText(e),e)
+    assert.ok(emojiName(e))
+    for(const turn of [0,-90,35])assert.ok(caption('A'+e,e+e,150,turn).right.flat().every(([x,y])=>x<28.85&&Math.abs(y)<4.001))
+  }
+  validate({...initial,left:'💀Mind🔥',right:'👻'.repeat(8)})
 })
 test('removing a filament moves its parts to one that is left',()=>{
   const d=edit({...initial,colors:['#000000','#111111','#222222'],frameInk:2,leftInk:-1},1,{motifInk:2})

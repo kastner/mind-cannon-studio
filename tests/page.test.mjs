@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {unzipSync,strFromU8} from 'fflate'
 import {launch,skip} from './browser.mjs'
-import {initial,edit,validate} from '../src/model.js'
+import {initial,edit,validate,useEmoji} from '../src/model.js'
+import {drawEmoji} from '../src/emoji.js'
 import {encode} from '../src/share.js'
 import {build} from '../tools/engine.mjs'
 
+useEmoji(drawEmoji)
 const file=new URL('../dist/index.html',import.meta.url).href
 const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><path d="M10 20L55 60L40 10L110 100L10 110Z"/></svg>'
 const ready=page=>page.waitForSelector('#export:enabled')
@@ -182,7 +184,7 @@ test('one chamber does not change what the shared settings offer',async t=>{
   await page.click('[data-scope="0"]')
   await page.click('[data-key=symbol][data-value=none]')
   assert.equal(await page.isVisible('#parts'),false)
-  await page.click('[data-shows=flute] summary')
+  await page.click('[data-shows=flute] summary:text-is("Adjust")')
   await page.fill('[data-slider=textTurn] [type=number]','0')
   await page.click('[data-key=leftInk][data-value="-1"]')
   assert.equal((await draft(page)).overrides[0].leftInk,-1)
@@ -325,6 +327,51 @@ test('a different version of the artwork on each chamber',async t=>{
   await page.tap(version('moon-3'))
   assert.deepEqual(await motifs(),Array(5).fill('moon-3'))
   await ready(page)
+})
+test('emoji as artwork and in the flute text',async t=>{
+  const page=await open(t,{width:390,height:844}),box='#emoji input'
+  await page.tap(box)
+  await page.keyboard.insertText('👍🏽')
+  let d=await draft(page)
+  assert.deepEqual([d.motif,await page.inputValue(box)],['👍',''])
+  await page.tap('#versions [data-scope="2"]')
+  await page.fill(box,'octopus')
+  await page.tap('#emoji [data-value="🐙"]')
+  assert.equal(await page.getAttribute('#emoji [data-value="🐙"]','aria-pressed'),'true')
+  await page.fill(box,'zzzz')
+  assert.match(await page.textContent('#emoji .help'),/No emoji/)
+  assert.equal((await draft(page)).overrides[2].motif,'🐙')
+  await ready(page)
+  // The emoji keyboard and the buttons both work in the text.
+  await page.tap('[data-tab=flutes]')
+  await page.tap('#scope [data-scope="-1"]')
+  await page.fill('[data-key=left]','')
+  await page.focus('[data-key=left]')
+  await page.keyboard.insertText('💀Mind')
+  await page.tap('#flutes summary')
+  await page.tap('[data-small="🔥"]')
+  await page.focus('[data-key=right]')
+  await page.fill('[data-key=right]','Boo🦖')
+  assert.match(await page.textContent('#toast'),/🦖 is too detailed/)
+  await page.press('[data-key=right]','Enter')
+  d=validate(await draft(page))
+  assert.deepEqual([d.left,d.right],['💀Mind🔥','Boo'])
+  // A ninth letter in the middle does not push out the last one.
+  await page.fill('[data-key=right]','ABCDEFGH')
+  await page.evaluate(()=>document.activeElement.setSelectionRange(2,2))
+  await page.keyboard.insertText('👻')
+  assert.equal(await page.inputValue('[data-key=right]'),'ABCDEFGH')
+  await ready(page)
+  // Save a file with an emoji motif in it, and read the design back from a link.
+  await page.click('#export')
+  assert.ok((await save(page,'#download')).length>10000)
+  await page.click('#share')
+  const url=await page.inputValue('#link')
+  assert.ok(url.length<900)
+  await page.goto('about:blank')
+  await page.goto(file+url.slice(url.indexOf('#')))
+  await ready(page)
+  assert.equal((await draft(page)).overrides[2].motif,'🐙')
 })
 for(const width of [390,320])test('everything is reachable on a '+width+' px phone',async t=>{
   const page=await open(t,{width,height:740})

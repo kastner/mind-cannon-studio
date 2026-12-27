@@ -1,9 +1,11 @@
 import {Undo2,Redo2,FolderOpen,Link2,Download,Rotate3D,LoaderCircle,Plus,Shuffle,X,Ban,Upload,Pencil,Trash2,Check,Save,Image as Picture,RotateCcw} from 'lucide'
-import {ranges,layers,choices,initial,fields,chamber,chambers,edit,removeColor,checkDrawing,fitImport,template,onChamber,editable,place,validate} from './model.js'
+import {ranges,layers,choices,initial,fields,chamber,chambers,edit,removeColor,checkDrawing,fitImport,template,useEmoji,spellOut,onChamber,editable,place,validate} from './model.js'
 import {library,filamentOf} from './filaments.js'
 import {symbols,symbolShapes,countBits} from './symbols.js'
 import {families,familyOf} from './versions.js'
-import {cleanText,caption} from './lettering.js'
+import {cleanText,caption,LETTERS,smallEmoji,missingEmoji} from './lettering.js'
+import smallDrawings from './assets/small.json' with {type:'json'}
+import {drawEmoji,emojiName,emojiIn,searchEmoji} from './emoji.js'
 import {decode,link,saveFile} from './share.js'
 import {importSVG} from './importSVG.js'
 import {editPaths} from './pathEditor.js'
@@ -11,6 +13,7 @@ import {pathData,iconSVG} from './drawing.js'
 import {viewport} from './view.js'
 import workerSource from 'bundled:worker'
 
+useEmoji(drawEmoji)
 const $=selector=>document.querySelector(selector)
 const all=(selector,root=document)=>[...root.querySelectorAll(selector)]
 const press=(el,on)=>el.setAttribute('aria-pressed',!!on)
@@ -38,7 +41,8 @@ for(const section of all('[data-layer]')){
     '<div class="tiles '+name+'">'+Object.entries(choices[name]).map(([key,label])=>
       '<button data-key="'+name+'" data-value="'+key+'"'+(name==='motif'&&families[key]?' class="many" data-count="'+families[key].names.length+'"':'')+'>'+(name==='frame'?picture(template({frame:key},name),28,12):name==='motif'?picture(template({motif:key},name),9.3):picture(symbolShapes(key,key==='moon'?1:31).on,2.8))+label+'</button>').join('')+
     '<button data-key="'+name+'" data-value="custom" hidden><i></i>Yours</button><button data-key="'+name+'" data-value="none">'+icon('Ban')+'None</button></div>'+
-    (name==='motif'?'<div id="versions"><div class="five" role="group" aria-label="Artwork on each chamber"></div>'+
+    (name==='motif'?'<div id="emoji"><input type="text" placeholder="Any emoji, or a word like cat" aria-label="Use an emoji" spellcheck="false" autocomplete="off" autocapitalize="none">'+
+      '<div class="six" role="group" aria-label="Emoji"></div><p class="help"></p></div><div id="versions"><div class="five" role="group" aria-label="Artwork on each chamber"></div>'+
       '<div class="six" role="group" aria-label="Versions"></div><p class="help"></p>'+
       '<div class="row"><span class="help">One on each chamber</span><div class="seg" role="group" aria-label="One on each chamber"><button data-fill="1">1 to 5</button><button data-fill="-1">5 to 1</button></div></div></div>':'')+
     '<div data-while="'+name+'">'+(name==='symbol'?'<div id="counting" class="seg wide" role="group" aria-label="Lit parts">'+
@@ -189,7 +193,7 @@ function build(){
   built=shape(design)
   queued=busy
   if(!busy){
-    send({design})
+    send({design:spellOut(design)})
     busyTimer=setTimeout(()=>$('#busy').hidden=false,500)
   }
   showStatus()
@@ -227,8 +231,12 @@ function input(el,live){
   if(el.type==='checkbox')value=el.checked
   else if(el.type==='text'){
     value=cleanText(el.value)
+    const missing=missingEmoji(el.value),old=current()[key]
+    if(missing)toast(missing+' is too detailed for the flutes. It works as a motif on the Artwork tab.')
+    // A full word stays as it is.
+    if(Array.from(cleanText(el.value,99)).length>LETTERS&&Array.from(old).length===LETTERS)value=old
     if(value!==el.value){
-      const at=cleanText(el.value.slice(0,el.selectionStart)).length
+      const at=Math.min(value.length,cleanText(el.value.slice(0,el.selectionStart)).length)
       el.value=value
       el.setSelectionRange(at,at)
     }
@@ -248,6 +256,48 @@ document.addEventListener('change',e=>{
   else input(e.target,false)
 })
 addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input'))e.target.blur()})
+
+// The buttons add an emoji to the word that was edited last.
+let word=$('[data-key=left]')
+all('.words input').forEach(el=>el.addEventListener('focus',()=>{word=el}))
+$('#smallEmoji').innerHTML=smallEmoji.map(e=>'<button data-small="'+e+'" aria-label="'+emojiName(e)+'" title="'+emojiName(e)+'">'+
+  picture(smallDrawings[e].map(l=>l.map(([x,y])=>[.83*x,y])),2.8)+'</button>').join('')
+all('[data-small]').forEach(b=>b.onclick=()=>{
+  if(Array.from(word.value).length>=LETTERS)return toast('A word can have '+LETTERS+' letters. Remove one first.')
+  const at=word.selectionEnd??word.value.length
+  word.value=word.value.slice(0,at)+b.dataset.small+word.value.slice(at)
+  word.setSelectionRange(at+b.dataset.small.length,at+b.dataset.small.length)
+  input(word,false)
+})
+
+// Any emoji as the motif: type it, or find it by name.
+const popular=['💀','👻','🔥','🚀','🐙','🐉','🦄','🍕','⚔','🎲','🧙','👾'],[emojiBox,emojiList,emojiHelp]=$('#emoji').children
+let emojiOpen=false
+const emojiButtons=new Map()
+function emojiButton(e){
+  if(!emojiButtons.has(e))emojiButtons.set(e,'<button data-key="motif" data-value="'+e+'" aria-label="'+emojiName(e)+'" title="'+emojiName(e)+'">'+picture(drawEmoji(e),9.6)+'</button>')
+  return emojiButtons.get(e)
+}
+function renderEmoji(){
+  const text=emojiBox.value.trim(),found=searchEmoji(text,24)
+  const used=[...new Set(chambers(design).map(a=>a.motif))].filter(emojiName)
+  emojiList.hidden=!emojiOpen&&!used.length||text.length>1&&!found.length
+  emojiHelp.hidden=text.length<2||found.length>0
+  emojiHelp.textContent='No emoji has that in its name. You can type the emoji itself.'
+  fill(emojiList,(text.length>1?found:[...new Set([...used,...popular])].slice(0,12)).map(emojiButton).join(''))
+}
+emojiBox.onfocus=()=>{emojiOpen=true;refresh()}
+emojiBox.oninput=()=>{
+  const typed=emojiIn(emojiBox.value)
+  if(typed){
+    emojiBox.value=''
+    change({motif:typed})
+    reveal(emojiBox)
+    emojiBox.blur()
+    showVersions()
+  }else refresh()
+}
+emojiBox.onkeydown=e=>{if(e.key==='Enter')emojiList.querySelector('button')?.click()}
 
 all('[data-direction]').forEach(b=>b.onclick=()=>{
   change({textTurn:+b.dataset.direction,symbolTurn:+b.dataset.direction})
@@ -523,6 +573,7 @@ function refresh(){
   renderColors()
   renderParts()
   renderVersions()
+  renderEmoji()
   for(const el of all('[data-key]')){
     const {key,value}=el.dataset
     if(value!==undefined){if(!el.closest('#parts,#versions'))press(el,(key==='motif'?familyOf(d.motif):String(d[key]))===value)}
@@ -607,7 +658,7 @@ $('#export').onclick=()=>{
   $('#download').onclick=()=>{
     $('#download').disabled=true
     $('#download').textContent='Preparing the file…'
-    send({design,save:true})
+    send({design:spellOut(design),save:true})
     showStatus()
   }
 }

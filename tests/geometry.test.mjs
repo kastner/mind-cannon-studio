@@ -2,7 +2,9 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {unzipSync,strFromU8} from 'fflate'
 import {mod,build} from '../tools/engine.mjs'
-import {initial,edit,choices,LENGTHS} from '../src/model.js'
+import {initial,edit,choices,LENGTHS,useEmoji,spellOut} from '../src/model.js'
+import {smallEmoji} from '../src/lettering.js'
+import {drawEmoji} from '../src/emoji.js'
 import {families} from '../src/versions.js'
 import {write3MF,printHours} from '../src/threeMF.js'
 
@@ -74,6 +76,13 @@ test('engraved letters cut in, colored ones stand out',()=>{
 test('every small letter prints, in both directions',()=>{
   for(const [left,right] of [['abcdefgh','ijklmnop'],['qrstuvwx','yz']])for(const textTurn of [0,-90])for(const textScale of [50,100,150])
     build(edit(plain,-1,{left,right,textTurn,textScale}))
+})
+test('emoji print on the flutes and as motifs',()=>{
+  for(let i=0;i<smallEmoji.length;i+=8)for(const textTurn of [0,-90])
+    build(edit(plain,-1,{left:smallEmoji.slice(i,i+4).join(''),right:smallEmoji.slice(i+4,i+8).join(''),textTurn}))
+  useEmoji(drawEmoji)
+  for(const motifScale of [30,67,160])
+    build(spellOut(['💀','🐙','⚔','👩‍🚀','❤'].reduce((d,motif,i)=>edit(d,i,{motif}),edit(plain,-1,{motifScale}))))
 })
 test('a motif may cover its frame, and built-in shapes work at every size',()=>{
   assert.equal(build(edit(initial,-1,{motif:'flower',motifScale:100,frame:'vines',frameScale:20})).parts.length,2)

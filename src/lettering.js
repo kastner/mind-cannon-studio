@@ -1,3 +1,4 @@
+import emoji from './assets/small.json' with {type:'json'}
 // Single-line lettering for the flutes. Coordinates are stroke centers in mm,
 // with y=0 on the baseline, y=3 on small letters and y=4 at cap height.
 const O = [0.82,0, 0,0.84, 0,3.16, 0.82,4, 1.88,4, 2.7,3.16, 2.7,0.84, 1.88,0, 0.82,0]
@@ -83,10 +84,17 @@ const type = {
 
 const cap=4.96, gap=.69, space=2
 
-export function cleanText(text){
-  return Array.from(text.normalize('NFD').replace(/[‘’]/g,"'").replace(/[–—]/g,'-').replace(/❤/g,'♥'))
-    .filter(c=>c===' '||Object.hasOwn(type,c)).slice(0,8).join('')
+export const LETTERS=8
+export const smallEmoji=Object.keys(emoji)
+// Emoji that share a drawing with another one.
+const alike=Object.entries({'♥':'❤🧡💛💚💙💜🖤🤍🤎🩷🩵🩶💖💗💓','💀':'☠','⭐':'🌟','☀':'🌞','✨':'💫','😀':'😃😄😁🙂😊','🐱':'🐈','🐻':'🧸','🎵':'🎶♪♫','✔':'✅☑✓',
+  '🌙':'🌛🌜☾','💥':'🗯','🌸':'🌼💮','🍀':'☘','👁':'👀'}).flatMap(([to,from])=>Array.from(from,c=>[c,to]))
+const same=new Map(alike)
+export function cleanText(text,limit=LETTERS){
+  return Array.from(text.normalize('NFD').replace(/[‘’]/g,"'").replace(/[–—]/g,'-'),c=>same.get(c)??c)
+    .filter(c=>c===' '||Object.hasOwn(type,c)||Object.hasOwn(emoji,c)).slice(0,limit).join('')
 }
+export const missingEmoji=text=>Array.from(text).find(c=>/\p{Extended_Pictographic}|\p{RI}/u.test(c)&&!cleanText(c))
 
 // A line with round ends, or a disk where both ends meet.
 function stroke(ax,ay,bx=ax,by=ay){
@@ -99,11 +107,12 @@ function stroke(ax,ay,bx=ax,by=ay){
 }
 function glyph(c){
   if(c===' ')return null
+  if(emoji[c])return {loops:emoji[c],width:2*Math.max(...emoji[c].flat().map(p=>Math.abs(p[0]))),line:.64}
   const xs=type[c].flatMap(line=>line.filter((_,i)=>i%2===0)),width=Math.max(0,...xs)+.96
   const at=(line,i)=>[line[i]+.48-width/2,line[i+1]-2]
   const loops=type[c].flatMap(line=>line.length===2?[stroke(...at(line,0))]:
     Array.from({length:line.length/2-1},(_,i)=>stroke(...at(line,2*i),...at(line,2*i+2))))
-  return {loops,width}
+  return {loops,width,line:.96}
 }
 const measure=(run,size)=>run.reduce((n,g)=>n+(g?size(g)+(n&&gap):space),0)
 
@@ -136,5 +145,5 @@ export function caption(left,right,textScale,textTurn){
   const fit=Math.min(1,room/(a.width+b.width||1),4/(height||1))
   const center=Math.max(start+before+a.width*fit,Math.min(1.67,end-after-b.width*fit))
   const put=(line,dx)=>line.loops.map(l=>l.map(([x,y])=>[center+dx+x*fit,y*fit]))
-  return {center,left:put(a,-before-a.width*fit),right:put(b,after),thin:.96*Math.min(sx,sy)*fit<.4}
+  return {center,left:put(a,-before-a.width*fit),right:put(b,after),thin:Math.min(.96,...runs.flat().map(g=>g?.line??1))*Math.min(sx,sy)*fit<.4}
 }

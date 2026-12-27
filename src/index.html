@@ -49,12 +49,13 @@
           <div class="row"><h2>Lettering</h2>
             <div class="seg" role="group" aria-label="Direction"><button data-direction="-90">Vertical</button><button data-direction="0">Horizontal</button></div></div>
           <div class="words">
-            <label><span id="firstWord"></span><input type="text" data-key="left" maxlength="8" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"></label>
-            <label><span id="secondWord"></span><input type="text" data-key="right" maxlength="8" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"></label>
+            <label><span id="firstWord"></span><input type="text" data-key="left" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"></label>
+            <label><span id="secondWord"></span><input type="text" data-key="right" spellcheck="false" autocomplete="off" autocapitalize="none" autocorrect="off"></label>
           </div>
           <div class="inks" data-inks="leftInk"></div>
           <div class="inks" data-inks="rightInk"></div>
-          <p class="help">Type # for the chamber number.</p>
+          <p class="help">Type # for the chamber number. Some emoji work too.</p>
+          <details><summary>Emoji for the flutes</summary><div class="small" id="smallEmoji" role="group" aria-label="Add an emoji to the text"></div></details>
           <p class="help warn" id="thin" hidden>These strokes may be too thin to print. Use fewer letters or a larger size.</p>
           <details><summary>Adjust</summary><div data-slider="textScale"></div><div data-slider="textTurn"></div></details>
         </section>

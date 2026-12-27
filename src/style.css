@@ -94,7 +94,7 @@ nav [aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
 .words{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .words label{font-size:.83rem;color:var(--muted)}
 input:is([type=text],[type=url]){min-width:0;color:var(--text)}
-.words input,#filaments [type=text],#link{width:100%;padding:8px 11px;border:1px solid var(--edge);border-radius:8px;background:var(--bg)}
+:is(.words,#emoji) input,#filaments [type=text],#link{width:100%;padding:8px 11px;border:1px solid var(--edge);border-radius:8px;background:var(--bg)}
 .words input{margin-top:4px;font:600 1rem Space,DM,sans-serif;letter-spacing:.05em}
 
 summary{width:max-content;font-size:.88rem;color:var(--muted);cursor:pointer}
@@ -119,6 +119,11 @@ details .row{min-height:40px;font-size:.88rem;cursor:pointer}
 .six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
 .six button,#versions .five+.five button{height:50px;padding:0;border-color:#393a46;background:var(--card);color:var(--muted)}
 .six svg{width:34px;height:34px;fill:currentColor}
+#emoji{display:grid;gap:9px}
+#emoji input::placeholder{color:var(--quiet)}
+.small{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.small button{height:40px;padding:0;border-color:#393a46;background:var(--card)}
+.small svg{width:26px;height:26px;fill:var(--accent)}
 #versions{display:grid;gap:9px;padding:11px;border:1px solid var(--line);border-radius:12px;background:#1b1c23}
 .five svg{width:34px;height:34px;fill:var(--accent)}
 .five+.five svg{fill:currentColor}

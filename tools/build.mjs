@@ -23,7 +23,7 @@ let css=text('src/style.css')+text('src/pathEditor.css')
 for(const [name,font] of [['dm','dm-sans'],['space','space-grotesk']])css=css.replace(name+'.woff2',()=>
   'data:font/woff2;base64,'+readFileSync(`node_modules/@fontsource-variable/${font}/files/${font}-latin-wght-normal.woff2`).toString('base64'))
 const licenses=['three','lucide','manifold-3d','fflate','@fontsource-variable/dm-sans','@fontsource-variable/space-grotesk']
-  .map(n=>n+'\n'+text(`node_modules/${n}/LICENSE`)).join('\n\n')
+  .map(n=>n+'\n'+text(`node_modules/${n}/LICENSE`)).concat('Noto Emoji\n'+text('src/assets/emoji-license.txt')).join('\n\n')
 const html=text('src/index.html').replace('/*CSS*/',()=>css).replace('/*APP*/',()=>js).replace('/*LICENSES*/',()=>licenses)
 mkdirSync('dist',{recursive:true})
 writeFileSync('dist/index.html',html)

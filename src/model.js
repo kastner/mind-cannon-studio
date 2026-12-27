@@ -11,6 +11,10 @@ export const choices={
   frame:{laurel:'Laurel',vines:'Vines',deco:'Deco'},
   symbol:Object.fromEntries(Object.entries(symbols).map(([k,s])=>[k,s.label])),
 }
+// Any emoji can be a motif too. The page sets where their drawings come from.
+// The 3D engine does without them and gets the paths, see spellOut.
+let drawEmoji=()=>null
+export const useEmoji=draw=>{drawEmoji=draw}
 // Every drawing keeps to its own space: half width and half height in mm.
 const boxes={motif:[27.8,11.65],frame:[27.85,11.811],symbol:[3.15,2.65]}
 // Side by side copies: half width of one copy and its distance off center.
@@ -87,7 +91,12 @@ export function fitImport(loops,name){
 // A drawing as it is stored, before size, rotation and position.
 export function template(d,name){
   const kind=d[name]
-  return kind==='none'?[]:kind==='custom'?d[name+'Art']:name==='symbol'?fullSymbol(kind):versions[kind]??art[kind]
+  return kind==='none'?[]:kind==='custom'?d[name+'Art']:name==='symbol'?fullSymbol(kind):versions[kind]??art[kind]??(name==='motif'&&drawEmoji(kind)||[])
+}
+// The same design with every emoji motif as a drawing of its own.
+export function spellOut(d){
+  const own=({motif,motifArt,motifMasks})=>drawEmoji(motif)?{motif:'custom',motifArt:drawEmoji(motif),motifMasks:[]}:{motif,motifArt,motifMasks}
+  return {...d,...own(d),overrides:d.overrides.map(o=>({...o,...own({...d,...o})}))}
 }
 export function onChamber(loops,masks,index){
   const shown=masks.length?loops.filter((_,i)=>masks[i]&1<<index):loops
@@ -139,7 +148,7 @@ const between=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
 function checkFields(d){
   for(const name of layers){
     const kind=d[name],loops=d[name+'Art'],masks=d[name+'Masks']
-    ok(typeof kind==='string'&&(kind==='none'||(kind==='custom'?loops:Object.hasOwn(choices[name],kind)||name==='motif'&&Object.hasOwn(versions,kind))))
+    ok(typeof kind==='string'&&(kind==='none'||(kind==='custom'?loops:Object.hasOwn(choices[name],kind)||name==='motif'&&(Object.hasOwn(versions,kind)||drawEmoji(kind)))))
     if(loops!==null){
       ok(Array.isArray(loops)&&loops.every(l=>Array.isArray(l)&&l.every(p=>Array.isArray(p)&&p.length===2)))
       checkDrawing(loops)
