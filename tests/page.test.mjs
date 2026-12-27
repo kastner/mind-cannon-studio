@@ -68,7 +68,7 @@ test('design, save, share and export without a connection',async t=>{
   await page.fill('[data-key=left]','no #')
   await page.click('[data-key=rightInk][data-value="-1"]')
   d=await draft(page)
-  assert.deepEqual([d.overrides[1].lit,d.overrides[1].left,d.overrides[1].rightInk],[0b10010,'NO #',-1])
+  assert.deepEqual([d.overrides[1].lit,d.overrides[1].left,d.overrides[1].rightInk],[0b10010,'no #',-1])
   // A third filament, a color idea and the stock length.
   await page.click('[data-tab=colors]')
   await page.click('#addColor')

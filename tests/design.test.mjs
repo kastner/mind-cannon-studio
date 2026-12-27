@@ -93,14 +93,16 @@ test('imports are fitted to their space',()=>{
   }
 })
 test('lettering fits the flute in every direction and warns about thin strokes',()=>{
-  for(const textTurn of [0,-90,90,180,-30])for(const [l,r] of [['MIND','CANNON'],['WWWWWWWW','WWWWWWWW'],['','A'],['','']]){
+  for(const textTurn of [0,-90,90,180,-30])for(const [l,r] of [['MIND','CANNON'],['WWWWWWWW','WWWWWWWW'],['Mind','gypjqQ/#'],['','A'],['','']]){
     const {left,right,center}=caption(l,r,150,textTurn),points=[...left,...right].flat()
     assert.ok(points.every(([x,y])=>x>-14.5&&x<28.85&&Math.abs(y)<4.001),[textTurn,l])
     assert.ok(left.flat().every(([x])=>x<center-3.9)&&right.flat().every(([x])=>x>center+3.9))
   }
   assert.equal(caption('MIND','CANNON',100,-90).thin,false)
   assert.equal(caption('WWWWWWWW','WWWWWWWW',50,-90).thin,true)
-  assert.equal(cleanText('é♥“x” 1234567'),'E♥X 1234')
+  assert.equal(cleanText('É♥“x” 1234567'),'E♥x 1234')
+  assert.equal(cleanText('Mind'),'Mind')
+  assert.equal(cleanText('abcdefgh')+cleanText('ijklmnop')+cleanText('qrstuvwx')+cleanText('yz'),'abcdefghijklmnopqrstuvwxyz')
 })
 test('removing a filament moves its parts to one that is left',()=>{
   const d=edit({...initial,colors:['#000000','#111111','#222222'],frameInk:2,leftInk:-1},1,{motifInk:2})

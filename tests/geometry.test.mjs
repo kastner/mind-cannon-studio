@@ -71,6 +71,10 @@ test('engraved letters cut in, colored ones stand out',()=>{
   assert.equal(filled.length,2)
   assert.ok(filled[0].volume()+filled[1].volume()>none+1)
 })
+test('every small letter prints, in both directions',()=>{
+  for(const [left,right] of [['abcdefgh','ijklmnop'],['qrstuvwx','yz']])for(const textTurn of [0,-90])for(const textScale of [50,100,150])
+    build(edit(plain,-1,{left,right,textTurn,textScale}))
+})
 test('a motif may cover its frame, and built-in shapes work at every size',()=>{
   assert.equal(build(edit(initial,-1,{motif:'flower',motifScale:100,frame:'vines',frameScale:20})).parts.length,2)
   for(const [name,...sizes] of [['motif',20,160],['frame',20,160],['symbol',40,100]])for(const kind of Object.keys(choices[name]))for(const size of sizes)
