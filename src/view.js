@@ -30,7 +30,10 @@ void main(){
   float flute=distance(P.xy,32.*vec2(cos(h),sin(h)));
   if(r>23. && abs(a-h)<.165 && P.z>2. && P.z<bodyLength-16.2 && body>.5 && flute<7.44){
     float lettering=smoothstep(7.04,7.34,flute);
-    occ*=mix(1.,.12,lettering);
+    // Dark filament needs a deep shadow to show engraving. On light filament
+    // the same shadow would look like black filament.
+    float shade=dot(pigment,vec3(.2126,.7152,.0722));
+    occ*=mix(1.,mix(.12,.55,smoothstep(.01,.2,shade)),lettering);
   }
   vec3 l=normalize(vec3(-.48,.82,.53));
   vec3 b=normalize(vec3(.88,.35,.26));

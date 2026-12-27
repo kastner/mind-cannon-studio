@@ -328,6 +328,21 @@ test('a different version of the artwork on each chamber',async t=>{
   assert.deepEqual(await motifs(),Array(5).fill('moon-3'))
   await ready(page)
 })
+test('counting on all chambers makes the unlit parts match again',async t=>{
+  const page=await open(t,{width:1000,height:700})
+  await page.click('[data-tab=flutes]')
+  await page.click('#scope [data-scope="1"]')
+  await page.click('[data-layer=symbol] summary')
+  await page.click('[data-key=etch]')
+  await page.click('[data-part="2"]')
+  assert.equal((await draft(page)).overrides[1].etch,false)
+  await page.click('#scope [data-scope="-1"]')
+  for(const lit of [-2,-1]){
+    await page.click('#counting [data-value="'+lit+'"]')
+    const d=await draft(page)
+    assert.deepEqual([d.lit,d.etch,d.overrides],[lit,true,[{},{},{},{},{}]])
+  }
+})
 test('emoji as artwork and in the flute text',async t=>{
   const page=await open(t,{width:390,height:844}),box='#emoji input'
   await page.tap(box)

@@ -221,7 +221,8 @@ document.addEventListener('click',e=>{
     const used=scope<0?chambers(design):[shownChamber()]
     if(families[value]&&used.every(a=>familyOf(a.motif)===value)){showVersions();return reveal(b)}
   }
-  change({[key]:isNaN(value)?value:+value})
+  // Counting on all chambers also makes the unlit parts look the same on each.
+  change({[key]:isNaN(value)?value:+value,...key==='lit'&&scope<0&&{etch:design.etch}})
   reveal(b)
   if(b.matches('.many'))showVersions()
 })
