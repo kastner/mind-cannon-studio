@@ -77,13 +77,12 @@ test('a motif may cover its frame, and built-in shapes work at every size',()=>{
     build(edit(plain,-1,{[name]:kind,[name+'Scale']:size,lit:1}))
 })
 test('versions of a motif print at every size',()=>{
-  for(const family of Object.keys(families))for(const size of [20,67,160])
-    build([0,1,2,3,4].reduce((d,i)=>edit(d,i,{motif:family+'-'+(i+1)}),edit(plain,-1,{motifScale:size})))
-  // The lit side of the moon grows and shrinks again.
-  const [a,b,c,d,e]=families.moon.drawings.map((_,i)=>solids(edit(plain,-1,{motif:'moon-'+(i+1),motifScale:100}))[1].volume())
-  assert.ok(a<b&&b<c)
-  near(a,e,.5)
-  near(b,d,.5)
+  for(const [family,{order}] of Object.entries(families))for(const size of [20,67,160])for(const picked of new Set([order.slice(0,5),order.slice(5)]))
+    build(picked.reduce((d,n,i)=>edit(d,i,{motif:family+'-'+n}),edit(plain,-1,{motifScale:size})))
+  // The lit side of the moon grows from new to full and shrinks again.
+  const v=families.moon.order.map(n=>solids(edit(plain,-1,{motif:'moon-'+n,motifScale:100}))[1].volume())
+  for(const i of [1,2,3,4])assert.ok(v[i]>v[i-1])
+  for(const i of [1,2,3])near(v[i],v[8-i],.5)
 })
 test('a drawing with nothing to print is reported and the next build works',()=>{
   const hair=[[[0,0],[9,9],[9,9.01]]]

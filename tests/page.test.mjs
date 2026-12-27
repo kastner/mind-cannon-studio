@@ -294,27 +294,32 @@ test('a different version of the artwork on each chamber',async t=>{
   await page.tap('.tiles [data-value=moon]')
   await page.waitForFunction(()=>document.querySelector('#versions').getBoundingClientRect().bottom<=innerHeight+1)
   await page.tap('[data-fill="1"]')
-  const phases=[1,2,3,4,5].map(n=>'moon-'+n)
+  const phases=[6,1,2,7,3].map(n=>'moon-'+n)
   assert.deepEqual(await motifs(),phases)
   assert.equal(await page.getAttribute('[data-fill="1"]','aria-pressed'),'true')
   // Tapping Moon again keeps the phases.
   await page.tap('.tiles [data-value=moon]')
   assert.deepEqual(await motifs(),phases)
   // One chamber gets another phase, and another one a paw. Nothing jumps under the finger.
-  const top=await page.evaluate(()=>document.querySelector('#versions').getBoundingClientRect().top)
+  const top=await page.evaluate(async()=>{
+    // Wait for the smooth scrolling to end.
+    const now=()=>document.querySelector('#versions').getBoundingClientRect().top
+    for(let last=NaN,still=0;still<10;last=now()){await new Promise(requestAnimationFrame);still=now()===last?still+1:0}
+    return now()
+  })
   await page.tap(slot(2))
   assert.ok(Math.abs(await page.evaluate(()=>document.querySelector('#versions').getBoundingClientRect().top)-top)<2)
-  assert.equal(await page.textContent('#versions > .help'),'Chamber 2: First quarter')
+  assert.equal(await page.textContent('#versions > .help'),'Chamber 2: Crescent')
   await page.tap(version('moon-5'))
   await page.tap(slot(4))
   await page.tap('.tiles [data-value=paw]')
   await page.tap(version('paw-3'))
-  assert.deepEqual(await motifs(),['moon-1','moon-5','moon-3','paw-3','moon-5'])
+  assert.deepEqual(await motifs(),['moon-6','moon-5','moon-2','paw-3','moon-3'])
   assert.equal(await page.getAttribute('.tiles [data-value=paw]','aria-pressed'),'true')
   await page.tap('[data-fill="-1"]')
   assert.deepEqual(await motifs(),[5,4,3,2,1].map(n=>'paw-'+n))
   await page.tap('#undo')
-  assert.deepEqual(await motifs(),['moon-1','moon-5','moon-3','paw-3','moon-5'])
+  assert.deepEqual(await motifs(),['moon-6','moon-5','moon-2','paw-3','moon-3'])
   // With All selected, a version goes on every chamber.
   await page.tap('.tiles [data-value=moon]')
   await page.tap(version('moon-3'))

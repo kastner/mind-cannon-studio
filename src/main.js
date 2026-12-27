@@ -36,7 +36,7 @@ for(const section of all('[data-layer]')){
   section.innerHTML='<div class="row"><h2>'+title+'</h2><div class="row"><button class="link" data-edit="'+name+'">'+icon('Pencil')+'Edit shape</button>'+
     '<button class="link" data-import="'+name+'">'+icon('Upload')+'Import SVG</button></div></div>'+
     '<div class="tiles '+name+'">'+Object.entries(choices[name]).map(([key,label])=>
-      '<button data-key="'+name+'" data-value="'+key+'"'+(name==='motif'&&families[key]?' class="many"':'')+'>'+(name==='frame'?picture(template({frame:key},name),28,12):name==='motif'?picture(template({motif:key},name),9.3):picture(symbolShapes(key,key==='moon'?1:31).on,2.8))+label+'</button>').join('')+
+      '<button data-key="'+name+'" data-value="'+key+'"'+(name==='motif'&&families[key]?' class="many" data-count="'+families[key].names.length+'"':'')+'>'+(name==='frame'?picture(template({frame:key},name),28,12):name==='motif'?picture(template({motif:key},name),9.3):picture(symbolShapes(key,key==='moon'?1:31).on,2.8))+label+'</button>').join('')+
     '<button data-key="'+name+'" data-value="custom" hidden><i></i>Yours</button><button data-key="'+name+'" data-value="none">'+icon('Ban')+'None</button></div>'+
     (name==='motif'?'<div id="versions"><div class="five" role="group" aria-label="Artwork on each chamber"></div>'+
       '<div class="six" role="group" aria-label="Versions"></div><p class="help"></p>'+
@@ -278,7 +278,7 @@ all('[data-tab]').forEach(b=>b.onclick=()=>{
 // The artwork on each chamber, and the versions of the motif in use.
 function renderVersions(){
   const [slots,row,help,fills]=$('#versions').children,every=chambers(design)
-  const kinds=scope<0?every.map(a=>a.motif):[every[scope].motif],family=familyOf(kinds[0]),{names}=families[family]??{}
+  const kinds=scope<0?every.map(a=>a.motif):[every[scope].motif],family=familyOf(kinds[0]),{names,order}=families[family]??{}
   const several=names&&kinds.every(k=>familyOf(k)===family)
   fill(slots,every.map((a,i)=>{
     const loops=a.motif==='custom'?onChamber(a.motifArt,a.motifMasks,i):template(a,'motif')
@@ -289,19 +289,21 @@ function renderVersions(){
     b.onclick=()=>steady(b,()=>select(i))
   })
   row.hidden=fills.hidden=!several
-  if(several)fill(row,['Classic',...names].map((label,i)=>{
-    const kind=i?family+'-'+i:family
+  row.className=order?.length>5?'five':'six'
+  if(several)fill(row,[0,...order].map(i=>{
+    const kind=i?family+'-'+i:family,label=i?names[i-1]:'Classic'
     return '<button data-key="motif" data-value="'+kind+'" aria-label="'+label+'" title="'+label+'">'+picture(template({motif:kind},'motif'),9.6)+'</button>'
   }).join(''))
   all('button',row).forEach(b=>press(b,kinds.every(k=>k===b.dataset.value)))
   help.textContent=scope<0?several?'Pick a chamber, then its version.':'Pick a chamber to give it its own artwork.':
     'Chamber '+(scope+1)+': '+(several?kinds[0]===family?'Classic':names[kinds[0].slice(-1)-1]:'pick its artwork above.')
   all('button',fills).forEach(b=>{
-    const order=[1,2,3,4,5].map(n=>family+'-'+(b.dataset.fill>0?n:6-n))
-    press(b,same(order,every.map(a=>a.motif)))
+    const five=order?.slice(0,5).map(n=>family+'-'+n)??[]
+    if(b.dataset.fill<0)five.reverse()
+    press(b,same(five,every.map(a=>a.motif)))
     b.onclick=()=>{
       scope=-1
-      steady(b,()=>update(order.reduce((d,motif,i)=>edit(d,i,{motif}),edit(design,-1,{motif:family}))))
+      steady(b,()=>update(five.reduce((d,motif,i)=>edit(d,i,{motif}),edit(design,-1,{motif:family}))))
       reveal(b)
     }
   })

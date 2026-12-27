@@ -67,7 +67,7 @@ nav [aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
 .tiles.symbol{grid-template-columns:repeat(6,minmax(0,1fr))}
 .tiles button{flex-direction:column;gap:5px;height:66px;padding:0;border-color:#35363f;background:var(--card);font-size:.8rem}
 .many{position:relative}
-.many::after{content:'5';position:absolute;top:3px;right:4px;min-width:14px;border-radius:5px;background:#ffffff14;color:var(--muted);font-size:.66rem;line-height:14px}
+.many::after{content:attr(data-count);position:absolute;top:3px;right:4px;min-width:14px;border-radius:5px;background:#ffffff14;color:var(--muted);font-size:.66rem;line-height:14px}
 .tiles svg{height:30px;max-width:92%;fill:currentColor}
 .tiles .i{height:24px;fill:none}
 #colorways{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -117,10 +117,11 @@ details .row{min-height:40px;font-size:.88rem;cursor:pointer}
 .five{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
 .five button{flex-direction:column;gap:3px;height:62px;padding:0;border-color:#393a46;background:var(--card);font-size:.8rem;color:var(--muted)}
 .six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
-.six button{height:50px;padding:0;border-color:#393a46;background:var(--card);color:var(--muted)}
+.six button,#versions .five+.five button{height:50px;padding:0;border-color:#393a46;background:var(--card);color:var(--muted)}
 .six svg{width:34px;height:34px;fill:currentColor}
 #versions{display:grid;gap:9px;padding:11px;border:1px solid var(--line);border-radius:12px;background:#1b1c23}
 .five svg{width:34px;height:34px;fill:var(--accent)}
+.five+.five svg{fill:currentColor}
 .five .i{fill:none}
 .picker{width:150px;margin:auto}
 .picker svg{display:block;fill:var(--accent);overflow:visible}

@@ -60,12 +60,12 @@ test('hiding a path on one chamber does not move the others',()=>{
   assert.deepEqual(part,full.slice(0,1))
 })
 test('every chamber can have its own version of a motif, all at one scale',()=>{
-  assert.equal(Object.keys(versions).length,25)
+  assert.equal(Object.keys(versions).length,28)
   assert.deepEqual([familyOf('moon-3'),familyOf('moon'),familyOf('custom')],['moon','moon','custom'])
-  for(const [family,{names,drawings}] of Object.entries(families)){
-    assert.deepEqual([names.length,drawings.length,new Set(drawings.map(d=>JSON.stringify(d))).size],[5,5,5])
-    for(const size of [20,67,160]){
-      const d=validate([0,1,2,3,4].reduce((d,i)=>edit(d,i,{motif:family+'-'+(i+1)}),edit(initial,-1,{motif:family,motifScale:size})))
+  for(const [family,{names,order,drawings}] of Object.entries(families)){
+    assert.deepEqual([names.length,new Set(order).size,new Set(drawings.map(d=>JSON.stringify(d))).size],Array(3).fill(drawings.length))
+    for(const size of [20,67,160])for(const picked of [order.slice(0,5),order.slice(-5)]){
+      const d=validate(picked.reduce((d,n,i)=>edit(d,i,{motif:family+'-'+n}),edit(initial,-1,{motif:family,motifScale:size})))
       assert.deepEqual(decode(encode(d)),d)
       const drawn=chambers(d).map(a=>place(a,'motif'))
       assert.equal(new Set(drawn.map(p=>p.limit)).size,1)
@@ -76,7 +76,7 @@ test('every chamber can have its own version of a motif, all at one scale',()=>{
       assert.ok(encode(custom).length<1200)
     }
   }
-  assert.throws(()=>validate({...initial,motif:'moon-6'}))
+  assert.throws(()=>validate({...initial,motif:'moon-9'}))
   assert.throws(()=>validate({...initial,frame:'moon-1'}))
 })
 test('editing a counting symbol keeps which chamber has which part',()=>{
